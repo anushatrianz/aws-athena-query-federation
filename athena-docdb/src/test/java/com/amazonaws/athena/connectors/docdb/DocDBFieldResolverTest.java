@@ -20,12 +20,14 @@
 package com.amazonaws.athena.connectors.docdb;
 
 import com.amazonaws.athena.connector.lambda.data.FieldResolver;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.DBRef;
 import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
 import org.bson.Document;
 import org.junit.Test;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -157,7 +159,7 @@ public class DocDBFieldResolverTest
     }
 
     @Test
-    public void getFieldValue_withInvalidValue_throwsRuntimeException()
+    public void getFieldValue_withInvalidValue_throwsInvalidInputException()
     {
         Field field = new Field("test", 
             FieldType.nullable(Types.MinorType.VARCHAR.getType()), 
@@ -165,11 +167,12 @@ public class DocDBFieldResolverTest
 
         try {
             resolver.getFieldValue(field, 123);
-            fail("Expected RuntimeException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (RuntimeException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain Expected LIST or Document type but found",
                     ex.getMessage().contains("Expected LIST or Document type but found"));
+            assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 } 

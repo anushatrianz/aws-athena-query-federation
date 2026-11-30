@@ -24,6 +24,7 @@ import com.amazonaws.athena.connector.lambda.domain.predicate.QueryPlan;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
 import com.amazonaws.athena.connector.lambda.domain.predicate.SortedRangeSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.ValueSet;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.substrait.SubstraitRelUtils;
 import com.amazonaws.athena.connector.substrait.model.ColumnPredicate;
 import com.amazonaws.athena.connector.substrait.model.LogicalExpression;
@@ -38,6 +39,7 @@ import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.Arrays;
 import java.util.List;
@@ -111,9 +113,11 @@ public class QueryUtilsTest
     {
         String invalidJsonFilter = "{ field: { $eq: value } }";
 
-        assertThrows(IllegalArgumentException.class, () -> {
+        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class, () -> {
             QueryUtils.parseFilter(invalidJsonFilter);
         });
+        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
+        assertNotNull(ex.getCause());
     }
 
     @Test

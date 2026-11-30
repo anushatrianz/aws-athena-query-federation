@@ -25,6 +25,7 @@ import com.amazonaws.athena.connector.lambda.data.BlockSpiller;
 import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.QueryPlan;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.RecordHandler;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connector.substrait.model.ColumnPredicate;
@@ -43,6 +44,8 @@ import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
@@ -116,7 +119,9 @@ public class DocDBRecordHandler
     {
         String connStr = split.getProperty(DOCDB_CONN_STR);
         if (connStr == null) {
-            throw new RuntimeException(DOCDB_CONN_STR + " Split property is null! Unable to create connection.");
+            // The split is produced by DocDBMetadataHandler.doGetSplits, so a missing property is an internal error.
+            throw new AthenaConnectorException(DOCDB_CONN_STR + " Split property is null! Unable to create connection.",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString()).build());
         }
         String endpoint = resolveWithDefaultCredentials(connStr);
         return connectionFactory.getOrCreateConn(endpoint);
@@ -251,8 +256,13 @@ public class DocDBRecordHandler
                             return 0;
                         }
                     }
+                    catch (AthenaConnectorException ex) {
+                        // Keep the more specific error code raised by the block/field resolver layer.
+                        throw new AthenaConnectorException("Error while processing field " + nextField.getName(), ex, ex.getErrorDetails());
+                    }
                     catch (Exception ex) {
-                        throw new RuntimeException("Error while processing field " + nextField.getName(), ex);
+                        throw new AthenaConnectorException("Error while processing field " + nextField.getName(), ex,
+                                ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                     }
                 }
 

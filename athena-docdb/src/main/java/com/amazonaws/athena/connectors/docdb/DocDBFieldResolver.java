@@ -20,10 +20,13 @@
 package com.amazonaws.athena.connectors.docdb;
 
 import com.amazonaws.athena.connector.lambda.data.FieldResolver;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.DBRef;
 import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.bson.Document;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.Map;
 import java.util.function.Function;
@@ -60,6 +63,7 @@ public class DocDBFieldResolver
         else if (value instanceof DBRef) {
             return TypeUtils.coerce(field, dbRefExtractor.get(field.getName()).apply((DBRef) value));
         }
-        throw new RuntimeException("Expected LIST or Document type but found " + minorType);
+        throw new AthenaConnectorException("Expected LIST or Document type but found " + minorType,
+                ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
     }
 }

@@ -22,6 +22,7 @@ package com.amazonaws.athena.connectors.docdb;
 import com.amazonaws.athena.connector.lambda.data.FieldBuilder;
 import com.amazonaws.athena.connector.lambda.data.SchemaBuilder;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.DBRef;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.MongoDatabase;
@@ -34,6 +35,8 @@ import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -111,8 +114,9 @@ public class SchemaUtils
 
             Schema schema = schemaBuilder.build();
             if (schema.getFields().isEmpty()) {
-                throw new RuntimeException("No columns found after scanning " + fieldCount + " values across " +
-                        docCount + " documents. Please ensure the collection is not empty and contains at least 1 supported column type.");
+                throw new AthenaConnectorException("No columns found after scanning " + fieldCount + " values across " +
+                        docCount + " documents. Please ensure the collection is not empty and contains at least 1 supported column type.",
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString()).build());
             }
             return schema;
         }

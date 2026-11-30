@@ -19,6 +19,7 @@
  */
 package com.amazonaws.athena.connectors.docdb;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.client.ListCollectionNamesIterable;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoDatabase;
@@ -27,6 +28,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -100,7 +102,7 @@ public class DocDBCaseInsensitiveResolverTest
     }
 
     @Test
-    public void getSchemaNameCaseInsensitiveMatch_withNoMatchFound_throwsIllegalArgumentException()
+    public void getSchemaNameCaseInsensitiveMatch_withNoMatchFound_throwsEntityNotFoundException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockDatabaseNames.spliterator()).thenReturn(
@@ -109,16 +111,17 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getSchemaNameCaseInsensitiveMatch(
                 configOptions, mockClient, NONEXISTENT);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain Schema name is empty or more than 1",
                     ex.getMessage().contains("Schema name is empty or more than 1 for case insensitive match"));
+            assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
     @Test
-    public void getSchemaNameCaseInsensitiveMatch_withMultipleMatchesFound_throwsIllegalArgumentException()
+    public void getSchemaNameCaseInsensitiveMatch_withMultipleMatchesFound_throwsInvalidInputException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockDatabaseNames.spliterator()).thenReturn(
@@ -127,11 +130,12 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getSchemaNameCaseInsensitiveMatch(
                 configOptions, mockClient, TEST_DB_LOWERCASE);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain Schema name is empty or more than 1",
                     ex.getMessage().contains("Schema name is empty or more than 1 for case insensitive match"));
+            assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
@@ -161,7 +165,7 @@ public class DocDBCaseInsensitiveResolverTest
     }
 
     @Test
-    public void getTableNameCaseInsensitiveMatch_withNoMatchFound_throwsIllegalArgumentException()
+    public void getTableNameCaseInsensitiveMatch_withNoMatchFound_throwsEntityNotFoundException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockCollectionNames.spliterator()).thenReturn(
@@ -170,16 +174,17 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getTableNameCaseInsensitiveMatch(
                 configOptions, mockDatabase, NONEXISTENT);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain Table name is empty or more than 1",
                     ex.getMessage().contains("Table name is empty or more than 1 for case insensitive match"));
+            assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
     @Test
-    public void getTableNameCaseInsensitiveMatch_withMultipleMatchesFound_throwsIllegalArgumentException()
+    public void getTableNameCaseInsensitiveMatch_withMultipleMatchesFound_throwsInvalidInputException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockCollectionNames.spliterator()).thenReturn(
@@ -188,16 +193,17 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getTableNameCaseInsensitiveMatch(
                 configOptions, mockDatabase, TEST_TABLE_LOWERCASE);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain Table name is empty or more than 1",
                     ex.getMessage().contains("Table name is empty or more than 1 for case insensitive match"));
+            assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
     @Test
-    public void getSchemaNameCaseInsensitiveMatch_withEmptyList_throwsIllegalArgumentException()
+    public void getSchemaNameCaseInsensitiveMatch_withEmptyList_throwsEntityNotFoundException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockDatabaseNames.spliterator()).thenReturn(
@@ -206,16 +212,17 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getSchemaNameCaseInsensitiveMatch(
                 configOptions, mockClient, TEST_DB_LOWERCASE);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain schema name is empty",
                     ex.getMessage().contains("Schema name is empty"));
+            assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
     @Test
-    public void getTableNameCaseInsensitiveMatch_withEmptyList_throwsIllegalArgumentException()
+    public void getTableNameCaseInsensitiveMatch_withEmptyList_throwsEntityNotFoundException()
     {
         configOptions.put(ENABLE_CASE_INSENSITIVE_MATCH, CASE_INSENSITIVE_MATCH_ENABLED);
         when(mockCollectionNames.spliterator()).thenReturn(
@@ -224,11 +231,12 @@ public class DocDBCaseInsensitiveResolverTest
         try {
             DocDBCaseInsensitiveResolver.getTableNameCaseInsensitiveMatch(
                 configOptions, mockDatabase, TEST_TABLE_LOWERCASE);
-            fail("Expected IllegalArgumentException was not thrown");
+            fail("Expected AthenaConnectorException was not thrown");
         }
-        catch (IllegalArgumentException ex) {
+        catch (AthenaConnectorException ex) {
             assertTrue("Exception message should contain table name is empty",
                     ex.getMessage().contains("Table name is empty"));
+            assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 }

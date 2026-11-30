@@ -20,6 +20,7 @@
 package com.amazonaws.athena.connectors.docdb;
 
 import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.DBRef;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoClient;
@@ -31,6 +32,7 @@ import org.apache.arrow.vector.types.pojo.Schema;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.junit.Test;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,6 +47,30 @@ import static org.mockito.Mockito.when;
 
 public class SchemaUtilsTest
 {
+    @Test
+    public void inferSchema_withDocumentsWithoutAnyFields_throwsInvalidResponseException()
+    {
+        List<Document> docs = new ArrayList<>();
+        docs.add(new Document());
+
+        MongoDatabase mockDatabase = mock(MongoDatabase.class);
+        MongoCollection mockCollection = mock(MongoCollection.class);
+        FindIterable mockIterable = mock(FindIterable.class);
+        when(mockDatabase.getCollection(any())).thenReturn(mockCollection);
+        when(mockCollection.find()).thenReturn(mockIterable);
+        when(mockIterable.limit(anyInt())).thenReturn(mockIterable);
+        when(mockIterable.batchSize(anyInt())).thenReturn(mockIterable);
+        when(mockIterable.iterator()).thenReturn(new StubbingCursor(docs.iterator()));
+
+        try {
+            SchemaUtils.inferSchema(mockDatabase, new TableName("test", "test"), 10);
+            fail("Expected AthenaConnectorException was not thrown");
+        }
+        catch (AthenaConnectorException ex) {
+            assertTrue(ex.getMessage().contains("No columns found after scanning"));
+            assertEquals(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
+        }
+    }
 
     @Test
     public void UnsupportedTypeTest()

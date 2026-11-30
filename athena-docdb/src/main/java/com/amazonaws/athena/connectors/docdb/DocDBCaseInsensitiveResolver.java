@@ -19,10 +19,13 @@
  */
 package com.amazonaws.athena.connectors.docdb;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.List;
 import java.util.Map;
@@ -48,8 +51,9 @@ public class DocDBCaseInsensitiveResolver
                     .filter(candidateSchemaName -> candidateSchemaName.equalsIgnoreCase(unresolvedSchemaName))
                     .collect(Collectors.toList());
             if (candidateSchemaNames.size() != 1) {
-                throw new IllegalArgumentException(String.format("Schema name is empty or more than 1 for case insensitive match. schemaName: %s, size: %d",
-                        unresolvedSchemaName, candidateSchemaNames.size()));
+                throw new AthenaConnectorException(String.format("Schema name is empty or more than 1 for case insensitive match. schemaName: %s, size: %d",
+                        unresolvedSchemaName, candidateSchemaNames.size()),
+                        ErrorDetails.builder().errorCode(getMatchErrorCode(candidateSchemaNames.size()).toString()).build());
             }
             resolvedSchemaName = candidateSchemaNames.get(0);
             logger.info("CaseInsensitiveMatch, SchemaName resolved to: {}", resolvedSchemaName);
@@ -67,13 +71,25 @@ public class DocDBCaseInsensitiveResolver
                     .filter(candidateTableName -> candidateTableName.equalsIgnoreCase(unresolvedTableName))
                     .collect(Collectors.toList());
             if (candidateTableNames.size() != 1) {
-                throw new IllegalArgumentException(String.format("Table name is empty or more than 1 for case insensitive match. schemaName: %s, size: %d",
-                        unresolvedTableName, candidateTableNames.size()));
+                throw new AthenaConnectorException(String.format("Table name is empty or more than 1 for case insensitive match. schemaName: %s, size: %d",
+                        unresolvedTableName, candidateTableNames.size()),
+                        ErrorDetails.builder().errorCode(getMatchErrorCode(candidateTableNames.size()).toString()).build());
             }
             resolvedTableName = candidateTableNames.get(0);
             logger.info("CaseInsensitiveMatch, TableName resolved to: {}", resolvedTableName);
         }
         return resolvedTableName;
+    }
+
+    /**
+     * No candidate means the schema/table does not exist; more than one candidate means the name is ambiguous
+     * (e.g. both "Sales" and "sales" exist), which the caller must resolve by using an exact name.
+     */
+    private static FederationSourceErrorCode getMatchErrorCode(int matchCount)
+    {
+        return matchCount == 0
+                ? FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION
+                : FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
     }
 
     private static boolean isCaseInsensitiveMatchEnable(Map<String, String> configOptions)

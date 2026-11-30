@@ -68,6 +68,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.glue.GlueClient;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.glue.model.GetDatabasesRequest;
 import software.amazon.awssdk.services.glue.model.GetDatabasesResponse;
 import software.amazon.awssdk.services.glue.model.GetTablesRequest;
@@ -452,8 +453,9 @@ public class DocDBMetadataHandlerTest
         try {
             GetTableResponse res = caseInsensitiveHandler.doGetTable(allocator, req);
             fail("doGetTableCaseInsensitiveMatchMultipleMatch should failed");
-        } catch(IllegalArgumentException ex){
-            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2", ex.getMessage());
+        } catch(AthenaConnectorException ex){
+            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2 [InvalidInputException]", ex.getMessage());
+            assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
 
@@ -788,6 +790,99 @@ public class DocDBMetadataHandlerTest
         // The injected auth mechanism must not appear as an unencoded URI option.
         assertFalse("authMechanism must not be injectable via credential values",
                 connStr.contains("?authMechanism=MONGODB-AWS"));
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withMissingSecretArn_throwsInvalidInput() throws Exception
+    {
+        Map<String, String> opts = federatedConfigOptions();
+        opts.remove("secret_arn");
+
+        assertFederatedFailure(opts, "Secret ARN is missing in the request", FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withInvalidCredentialsJson_throwsInvalidCredentials() throws Exception
+    {
+        stubSecret("this is not json");
+
+        AthenaConnectorException ex = assertFederatedFailure(federatedConfigOptions(),
+                "Invalid JSON credentials format", FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION);
+        assertNotNull("Original parsing failure should be kept as the cause", ex.getCause());
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withMissingUsername_throwsInvalidCredentials() throws Exception
+    {
+        stubSecret("{\"password\":\"pw\"}");
+
+        assertFederatedFailure(federatedConfigOptions(),
+                "Username is missing from the credentials in Secrets Manager", FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION);
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withMissingPassword_throwsInvalidCredentials() throws Exception
+    {
+        stubSecret("{\"username\":\"user\"}");
+
+        assertFederatedFailure(federatedConfigOptions(),
+                "Password is missing from the credentials in Secrets Manager", FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION);
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withMissingHost_throwsInvalidInput() throws Exception
+    {
+        stubSecret("{\"username\":\"user\",\"password\":\"pw\"}");
+        Map<String, String> opts = federatedConfigOptions();
+        opts.remove("HOST");
+
+        assertFederatedFailure(opts, "HOST is missing from the configuration options", FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+    }
+
+    @Test
+    public void getConnectionStringForFederatedRequests_withMissingPort_throwsInvalidInput() throws Exception
+    {
+        stubSecret("{\"username\":\"user\",\"password\":\"pw\"}");
+        Map<String, String> opts = federatedConfigOptions();
+        opts.remove("PORT");
+
+        assertFederatedFailure(opts, "PORT is missing from the configuration options", FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+    }
+
+    private Map<String, String> federatedConfigOptions()
+    {
+        Map<String, String> opts = new HashMap<>();
+        opts.put("secret_arn", "arn:aws:secretsmanager:us-east-1:123456789012:secret:docdb-abc");
+        opts.put("HOST", "realhost.docdb.amazonaws.com");
+        opts.put("PORT", "27017");
+        return opts;
+    }
+
+    private void stubSecret(String secretString)
+    {
+        when(secretsManager.getSecretValue(any(software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.secretsmanager.model.GetSecretValueResponse.builder()
+                        .secretString(secretString).build());
+    }
+
+    private AthenaConnectorException assertFederatedFailure(Map<String, String> opts, String expectedMessage,
+                                                            FederationSourceErrorCode expectedCode) throws Exception
+    {
+        java.lang.reflect.Method method = DocDBMetadataHandler.class
+                .getDeclaredMethod("getConnectionStringForFederatedRequests", Map.class);
+        method.setAccessible(true);
+        try {
+            method.invoke(handler, opts);
+        }
+        catch (java.lang.reflect.InvocationTargetException e) {
+            assertTrue("Expected AthenaConnectorException but got " + e.getCause(), e.getCause() instanceof AthenaConnectorException);
+            AthenaConnectorException ex = (AthenaConnectorException) e.getCause();
+            assertTrue("Unexpected message: " + ex.getMessage(), ex.getMessage().contains(expectedMessage));
+            assertEquals(expectedCode.toString(), ex.getErrorDetails().errorCode());
+            return ex;
+        }
+        fail("Expected AthenaConnectorException was not thrown");
+        return null;
     }
 
     private void assertMinorType(Schema schema, String field, Types.MinorType expected)

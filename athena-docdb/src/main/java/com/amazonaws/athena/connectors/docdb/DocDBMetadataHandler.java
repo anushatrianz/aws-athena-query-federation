@@ -26,6 +26,7 @@ import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.functions.StandardFunctions;
 import com.amazonaws.athena.connector.lambda.domain.spill.SpillLocation;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.GlueMetadataHandler;
 import com.amazonaws.athena.connector.lambda.metadata.GetDataSourceCapabilitiesRequest;
 import com.amazonaws.athena.connector.lambda.metadata.GetDataSourceCapabilitiesResponse;
@@ -62,6 +63,8 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.glue.GlueClient;
 import software.amazon.awssdk.services.glue.model.Database;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.glue.model.Table;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 
@@ -459,13 +462,15 @@ public class DocDBMetadataHandler
      * @param configOptions Map containing federated identity configuration including:
      *                     HOST, PORT, secret_arn, JDBC_PARAMS, ENFORCE_SSL, AUTHENTICATION_DATABASE
      * @return Fully constructed MongoDB connection string in format: mongodb://username:password@host:port/?jdbcParams
-     * @throws RuntimeException if JSON credential parsing fails or required parameters are missing
+     * @throws AthenaConnectorException with INVALID_INPUT_EXCEPTION if the secret ARN, host or port is missing, or with
+     *         INVALID_CREDENTIALS_EXCEPTION if the credentials JSON cannot be parsed or lacks a username or password
      */
     private String getConnectionStringForFederatedRequests(Map<String, String> configOptions)
     {
         String secretName = configOptions.get(SECRET_ARN_KEY);
         if (Strings.isNullOrEmpty(secretName)) {
-            throw new IllegalArgumentException("Secret ARN is missing in the request");
+            throw new AthenaConnectorException("Secret ARN is missing in the request",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
 
         final String credentials = getSecret(configOptions.get(SECRET_ARN_KEY), getRequestOverrideConfig(configOptions));
@@ -479,24 +484,29 @@ public class DocDBMetadataHandler
             password = credMap.get(PASSWORD_FIELD);
         }
         catch (Exception e) {
-            throw new RuntimeException("Invalid JSON credentials format, make sure username and " +
-                    "password are present in Secrets Manager", e);
+            throw new AthenaConnectorException("Invalid JSON credentials format, make sure username and " +
+                    "password are present in Secrets Manager", e,
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION.toString()).build());
         }
 
         if (Strings.isNullOrEmpty(username)) {
-            throw new IllegalArgumentException("Username is missing from the credentials in Secrets Manager");
+            throw new AthenaConnectorException("Username is missing from the credentials in Secrets Manager",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION.toString()).build());
         }
         if (Strings.isNullOrEmpty(password)) {
-            throw new IllegalArgumentException("Password is missing from the credentials in Secrets Manager");
+            throw new AthenaConnectorException("Password is missing from the credentials in Secrets Manager",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION.toString()).build());
         }
 
         String host = configOptions.get(HOST);
         if (Strings.isNullOrEmpty(host)) {
-            throw new IllegalArgumentException("HOST is missing from the configuration options");
+            throw new AthenaConnectorException("HOST is missing from the configuration options",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
         String port = configOptions.get(PORT);
         if (Strings.isNullOrEmpty(port)) {
-            throw new IllegalArgumentException("PORT is missing from the configuration options");
+            throw new AthenaConnectorException("PORT is missing from the configuration options",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
         String jdbcParams = configOptions.get(JDBC_PARAMS);
         String enforceSsl = configOptions.get(ENFORCE_SSL);

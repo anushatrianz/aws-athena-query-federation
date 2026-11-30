@@ -39,6 +39,7 @@ import com.amazonaws.athena.connector.lambda.data.Block;
 import com.amazonaws.athena.connector.lambda.domain.predicate.EquatableValueSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
 import com.amazonaws.athena.connector.lambda.domain.predicate.ValueSet;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.substrait.SubstraitFunctionParser;
 import com.amazonaws.athena.connector.substrait.SubstraitMetadataParser;
 import com.amazonaws.athena.connector.substrait.model.ColumnPredicate;
@@ -57,6 +58,8 @@ import org.bson.json.JsonParseException;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -202,7 +205,8 @@ public final class QueryUtils
                             rangeConjuncts.put(GTE_OP, convert(range.getLow().getValue()));
                             break;
                         case BELOW:
-                            throw new IllegalArgumentException("Low Marker should never use BELOW bound: " + range);
+                            throw new AthenaConnectorException("Low Marker should never use BELOW bound: " + range,
+                                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                         default:
                             throw new AssertionError("Unhandled bound: " + range.getLow().getBound());
                     }
@@ -210,7 +214,8 @@ public final class QueryUtils
                 if (!range.getHigh().isUpperUnbounded()) {
                     switch (range.getHigh().getBound()) {
                         case ABOVE:
-                            throw new IllegalArgumentException("High Marker should never use ABOVE bound: " + range);
+                            throw new AthenaConnectorException("High Marker should never use ABOVE bound: " + range,
+                                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                         case EXACTLY:
                             rangeConjuncts.put(LTE_OP, convert(range.getHigh().getValue()));
                             break;
@@ -266,7 +271,8 @@ public final class QueryUtils
             return Document.parse(filter);
         }
         catch (JsonParseException e) {
-            throw new IllegalArgumentException("Can't parse 'filter' argument as json", e);
+            throw new AthenaConnectorException("Can't parse 'filter' argument as json", e,
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
     }
 
@@ -322,15 +328,26 @@ public final class QueryUtils
                     tableColumns);
 
             if (logicalExpr == null) {
-                throw new RuntimeException("Failed to parse the filter into a logical expression. "
-                        + "Refusing to return all documents unfiltered.");
+                throw new AthenaConnectorException("Failed to parse the filter into a logical expression. "
+                        + "Refusing to return all documents unfiltered.",
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
             }
             return makeQueryFromLogicalExpression(logicalExpr);
         }
+        catch (AthenaConnectorException e) {
+            // Already carries a specific error code; do not wrap it again and lose that code.
+            logger.error("Failed to parse Substrait plan into query filter.", e);
+            throw e;
+        }
         catch (Exception e) {
             logger.error("Failed to parse Substrait plan into query filter.", e);
-            throw new RuntimeException("Failed to parse Substrait plan into query filter. "
-                    + "Refusing to return all documents unfiltered.", e);
+            // UnsupportedOperationException is what the Substrait parser throws for functions it cannot translate.
+            FederationSourceErrorCode errorCode = (e instanceof UnsupportedOperationException)
+                    ? FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION
+                    : FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
+            throw new AthenaConnectorException("Failed to parse Substrait plan into query filter. "
+                    + "Refusing to return all documents unfiltered.", e,
+                    ErrorDetails.builder().errorCode(errorCode.toString()).build());
         }
     }
     /**
@@ -378,8 +395,9 @@ public final class QueryUtils
             case OR:
                 return new Document(OR_OP, childDocuments);   // {"$or": [{"col1": "val1"}, {"col2": "val2"}]}
             default:
-                throw new UnsupportedOperationException(
-                        "Unsupported logical operator: " + expression.getOperator());
+                throw new AthenaConnectorException(
+                        "Unsupported logical operator: " + expression.getOperator(),
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
         }
     }
 
@@ -430,7 +448,8 @@ public final class QueryUtils
                 case NOR:
                     return handleNorOperator((List<ColumnPredicate>) value);
                 default:
-                    throw new UnsupportedOperationException("Unsupported operator: " + op);
+                    throw new AthenaConnectorException("Unsupported operator: " + op,
+                            ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
             }
         }
         return buildFinalDocument(column, equalValues, otherPredicates);
