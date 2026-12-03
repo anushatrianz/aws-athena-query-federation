@@ -22,6 +22,7 @@ package com.amazonaws.athena.connectors.saphana;
 
 import com.amazonaws.athena.connector.lambda.connection.EnvironmentConstants;
 import com.amazonaws.athena.connector.lambda.domain.Split;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
 import com.amazonaws.athena.connector.lambda.domain.predicate.SortedRangeSet;
@@ -41,6 +42,8 @@ import org.apache.calcite.sql.SqlDialect;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -231,7 +234,8 @@ public class SaphanaQueryStringBuilder extends JdbcSplitQueryBuilder
                     statement.setBigDecimal(i + 1, (BigDecimal) typeAndValue.getValue());
                     break;
                 default:
-                    throw new UnsupportedOperationException(String.format("Can't handle type: %s, %s", typeAndValue.getType(), minorTypeForArrowType));
+                    throw new AthenaConnectorException(String.format("Can't handle type: %s, %s", typeAndValue.getType(), minorTypeForArrowType),
+                            ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
             }
         }
         return statement;
@@ -337,7 +341,8 @@ public class SaphanaQueryStringBuilder extends JdbcSplitQueryBuilder
                                 rangeConjuncts.add(toPredicate(columnName, ">=", range.getLow().getValue(), type, accumulator));
                                 break;
                             case BELOW:
-                                throw new IllegalArgumentException("Low marker should never use BELOW bound");
+                                throw new AthenaConnectorException("Low marker should never use BELOW bound",
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                             default:
                                 throw new AssertionError("Unhandled bound: " + range.getLow().getBound());
                         }
@@ -345,7 +350,8 @@ public class SaphanaQueryStringBuilder extends JdbcSplitQueryBuilder
                     if (!range.getHigh().isUpperUnbounded()) {
                         switch (range.getHigh().getBound()) {
                             case ABOVE:
-                                throw new IllegalArgumentException("High marker should never use ABOVE bound");
+                                throw new AthenaConnectorException("High marker should never use ABOVE bound",
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                             case EXACTLY:
                                 rangeConjuncts.add(toPredicate(columnName, "<=", range.getHigh().getValue(), type, accumulator));
                                 break;

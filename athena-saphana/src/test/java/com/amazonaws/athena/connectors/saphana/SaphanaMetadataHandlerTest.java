@@ -62,6 +62,7 @@ import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
 import com.amazonaws.athena.connector.lambda.security.FederatedIdentity;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest;
 import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueResponse;
@@ -463,11 +464,14 @@ public class SaphanaMetadataHandlerTest
         this.saphanaMetadataHandler.doGetTable(this.blockAllocator, new GetTableRequest(this.federatedIdentity, "testQueryId", "testCatalog", inputTableName, Collections.emptyMap()));
     }
 
-    @Test(expected = RuntimeException.class)
-    public void doGetTable_whenNoColumns_throwsRuntimeException() throws Exception
+    @Test
+    public void doGetTable_whenNoColumns_throwsEntityNotFoundException() throws Exception
     {
         TableName inputTableName = new TableName("testSchema", "testTable");
-        this.saphanaMetadataHandler.doGetTable(this.blockAllocator, new GetTableRequest(this.federatedIdentity, "testQueryId", "testCatalog", inputTableName, Collections.emptyMap()));
+        AthenaConnectorException e = assertThrows(AthenaConnectorException.class, () ->
+                this.saphanaMetadataHandler.doGetTable(this.blockAllocator,
+                        new GetTableRequest(this.federatedIdentity, "testQueryId", "testCatalog", inputTableName, Collections.emptyMap())));
+        assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(), e.getErrorDetails().errorCode());
     }
 
     @Test

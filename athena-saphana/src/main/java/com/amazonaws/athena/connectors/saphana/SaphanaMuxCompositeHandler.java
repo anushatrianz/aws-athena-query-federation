@@ -1,5 +1,3 @@
-
-
 /*-
  * #%L
  * athena-saphana
@@ -33,5 +31,11 @@ public class SaphanaMuxCompositeHandler
     public SaphanaMuxCompositeHandler() throws java.lang.ReflectiveOperationException
     {
         super(SaphanaMuxMetadataHandler.class, SaphanaMuxRecordHandler.class, SaphanaMetadataHandler.class, SaphanaRecordHandler.class);
+    }
+
+    @Override
+    public Exception handleException(Exception e)
+    {
+        return SaphanaCompositeHandler.handleSaphanaException(super.handleException(e));
     }
 }

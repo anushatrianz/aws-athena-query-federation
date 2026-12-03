@@ -19,30 +19,45 @@
  */
 package com.amazonaws.athena.connectors.saphana;
 
+import com.amazonaws.athena.connector.lambda.data.BlockAllocatorImpl;
 import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
+import com.amazonaws.athena.connector.lambda.domain.predicate.Marker;
 import com.amazonaws.athena.connector.lambda.domain.predicate.QueryPlan;
+import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
+import com.amazonaws.athena.connector.lambda.domain.predicate.SortedRangeSet;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
+import org.apache.arrow.vector.types.TimeUnit;
+import org.apache.arrow.vector.types.pojo.ArrowType;
+import org.apache.arrow.vector.types.pojo.Field;
+import org.apache.arrow.vector.types.pojo.FieldType;
+import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
-
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static com.amazonaws.athena.connectors.saphana.SaphanaConstants.BLOCK_PARTITION_COLUMN_NAME;
 import static com.amazonaws.athena.connectors.saphana.SaphanaConstants.SAPHANA_QUOTE_CHARACTER;
+import static org.apache.arrow.vector.types.Types.MinorType.BIGINT;
+import static org.apache.arrow.vector.types.Types.MinorType.INT;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -119,6 +134,125 @@ public class SaphanaQueryStringBuilderTest
     {
         SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
         assertEquals(SAPHanaSqlDialect.DEFAULT, builder.getSqlDialect());
+    }
+
+    @Test
+    public void buildSql_unsupportedArrowType_throwsOperationNotSupported() throws Exception
+    {
+        try (BlockAllocatorImpl allocator = new BlockAllocatorImpl()) {
+            ArrowType unsupportedType = new ArrowType.Duration(TimeUnit.MILLISECOND);
+            Field unsupportedField = new Field("unsupported", FieldType.nullable(unsupportedType), null);
+            Schema schema = new Schema(List.of(unsupportedField));
+
+            Range range = Range.equal(allocator, BIGINT.getType(), 123L);
+            Constraints constraints = new Constraints(
+                    Map.of("unsupported", SortedRangeSet.of(range)),
+                    Collections.emptyList(),
+                    Collections.emptyList(),
+                    Constraints.DEFAULT_NO_LIMIT,
+                    Collections.emptyMap(),
+                    null);
+
+            Split split = mock(Split.class);
+            when(split.getProperties()).thenReturn(Collections.emptyMap());
+            Connection mockConnection = mock(Connection.class);
+            when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+
+            SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
+                    SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
+
+            AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
+                    () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
+
+            assertTrue(ex.getMessage().contains("Can't handle type"));
+            assertEquals(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString(),
+                    ex.getErrorDetails().errorCode());
+        }
+    }
+
+    @Test
+    public void buildSql_lowMarkerBelowBound_throwsInvalidInput() throws Exception
+    {
+        Range mockRange = createRangeWithBounds(Marker.Bound.BELOW, Marker.Bound.EXACTLY);
+        SortedRangeSet valueSet = createValueSetWithRange(mockRange);
+        Constraints constraints = new Constraints(
+                Map.of("col1", valueSet),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Constraints.DEFAULT_NO_LIMIT,
+                Collections.emptyMap(),
+                null);
+
+        Field field = new Field("col1", FieldType.nullable(INT.getType()), null);
+        Schema schema = new Schema(List.of(field));
+        Split split = mock(Split.class);
+        when(split.getProperties()).thenReturn(Collections.emptyMap());
+        Connection mockConnection = mock(Connection.class);
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+
+        SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
+                SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
+
+        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
+                () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
+
+        assertTrue(ex.getMessage().contains("Low marker should never use BELOW bound"));
+        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
+                ex.getErrorDetails().errorCode());
+    }
+
+    @Test
+    public void buildSql_highMarkerAboveBound_throwsInvalidInput() throws Exception
+    {
+        Range mockRange = createRangeWithBounds(Marker.Bound.EXACTLY, Marker.Bound.ABOVE);
+        SortedRangeSet valueSet = createValueSetWithRange(mockRange);
+        Constraints constraints = new Constraints(
+                Map.of("col1", valueSet),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Constraints.DEFAULT_NO_LIMIT,
+                Collections.emptyMap(),
+                null);
+
+        Field field = new Field("col1", FieldType.nullable(INT.getType()), null);
+        Schema schema = new Schema(List.of(field));
+        Split split = mock(Split.class);
+        when(split.getProperties()).thenReturn(Collections.emptyMap());
+        Connection mockConnection = mock(Connection.class);
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+
+        SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
+                SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
+
+        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
+                () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
+
+        assertTrue(ex.getMessage().contains("High marker should never use ABOVE bound"));
+        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
+                ex.getErrorDetails().errorCode());
+    }
+
+    private Range createRangeWithBounds(Marker.Bound lowerBound, Marker.Bound upperBound)
+    {
+        Range range = mock(Range.class, RETURNS_DEEP_STUBS);
+        when(range.isSingleValue()).thenReturn(false);
+        when(range.getLow().isLowerUnbounded()).thenReturn(false);
+        when(range.getLow().getBound()).thenReturn(lowerBound);
+        when(range.getLow().getValue()).thenReturn(100);
+        when(range.getHigh().isUpperUnbounded()).thenReturn(false);
+        when(range.getHigh().getBound()).thenReturn(upperBound);
+        when(range.getHigh().getValue()).thenReturn(200);
+        return range;
+    }
+
+    private SortedRangeSet createValueSetWithRange(Range range)
+    {
+        SortedRangeSet valueSet = mock(SortedRangeSet.class, RETURNS_DEEP_STUBS);
+        when(valueSet.isNone()).thenReturn(false);
+        when(valueSet.isNullAllowed()).thenReturn(false);
+        when(valueSet.getSpan()).thenReturn(range);
+        when(valueSet.getRanges().getOrderedRanges()).thenReturn(Collections.singletonList(range));
+        return valueSet;
     }
 
     @ParameterizedTest
