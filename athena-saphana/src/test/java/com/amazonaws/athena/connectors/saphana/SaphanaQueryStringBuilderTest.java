@@ -143,7 +143,6 @@ public class SaphanaQueryStringBuilderTest
             ArrowType unsupportedType = new ArrowType.Duration(TimeUnit.MILLISECOND);
             Field unsupportedField = new Field("unsupported", FieldType.nullable(unsupportedType), null);
             Schema schema = new Schema(List.of(unsupportedField));
-
             Range range = Range.equal(allocator, BIGINT.getType(), 123L);
             Constraints constraints = new Constraints(
                     Map.of("unsupported", SortedRangeSet.of(range)),
@@ -153,83 +152,66 @@ public class SaphanaQueryStringBuilderTest
                     Collections.emptyMap(),
                     null);
 
-            Split split = mock(Split.class);
-            when(split.getProperties()).thenReturn(Collections.emptyMap());
-            Connection mockConnection = mock(Connection.class);
-            when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
-
-            SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
-                    SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
-
-            AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
-                    () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
-
-            assertTrue(ex.getMessage().contains("Can't handle type"));
-            assertEquals(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString(),
-                    ex.getErrorDetails().errorCode());
+            assertBuildSqlThrows(schema, constraints, "Can't handle type",
+                    FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION);
         }
     }
 
     @Test
     public void buildSql_lowMarkerBelowBound_throwsInvalidInput() throws Exception
     {
-        Range mockRange = createRangeWithBounds(Marker.Bound.BELOW, Marker.Bound.EXACTLY);
-        SortedRangeSet valueSet = createValueSetWithRange(mockRange);
-        Constraints constraints = new Constraints(
-                Map.of("col1", valueSet),
-                Collections.emptyList(),
-                Collections.emptyList(),
-                Constraints.DEFAULT_NO_LIMIT,
-                Collections.emptyMap(),
-                null);
-
-        Field field = new Field("col1", FieldType.nullable(INT.getType()), null);
-        Schema schema = new Schema(List.of(field));
-        Split split = mock(Split.class);
-        when(split.getProperties()).thenReturn(Collections.emptyMap());
-        Connection mockConnection = mock(Connection.class);
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
-
-        SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
-                SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
-
-        AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
-                () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
-
-        assertTrue(ex.getMessage().contains("Low marker should never use BELOW bound"));
-        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
-                ex.getErrorDetails().errorCode());
+        assertBuildSqlThrows(
+                intColumnSchema("col1"),
+                constraintsForRange("col1", createRangeWithBounds(Marker.Bound.BELOW, Marker.Bound.EXACTLY)),
+                "Low marker should never use BELOW bound",
+                FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
     }
 
     @Test
     public void buildSql_highMarkerAboveBound_throwsInvalidInput() throws Exception
     {
-        Range mockRange = createRangeWithBounds(Marker.Bound.EXACTLY, Marker.Bound.ABOVE);
-        SortedRangeSet valueSet = createValueSetWithRange(mockRange);
-        Constraints constraints = new Constraints(
-                Map.of("col1", valueSet),
-                Collections.emptyList(),
-                Collections.emptyList(),
-                Constraints.DEFAULT_NO_LIMIT,
-                Collections.emptyMap(),
-                null);
+        assertBuildSqlThrows(
+                intColumnSchema("col1"),
+                constraintsForRange("col1", createRangeWithBounds(Marker.Bound.EXACTLY, Marker.Bound.ABOVE)),
+                "High marker should never use ABOVE bound",
+                FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+    }
 
-        Field field = new Field("col1", FieldType.nullable(INT.getType()), null);
-        Schema schema = new Schema(List.of(field));
+    /**
+     * Shared setup for buildSql failure tests: empty-property split, mocked connection, and
+     * assertions on message fragment + federation error code.
+     */
+    private void assertBuildSqlThrows(Schema schema, Constraints constraints, String expectedMessageFragment,
+            FederationSourceErrorCode expectedErrorCode) throws Exception
+    {
         Split split = mock(Split.class);
         when(split.getProperties()).thenReturn(Collections.emptyMap());
         Connection mockConnection = mock(Connection.class);
         when(mockConnection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
-
         SaphanaQueryStringBuilder builder = new SaphanaQueryStringBuilder(
                 SAPHANA_QUOTE_CHARACTER, new SaphanaFederationExpressionParser(SAPHANA_QUOTE_CHARACTER));
 
         AthenaConnectorException ex = assertThrows(AthenaConnectorException.class,
                 () -> builder.buildSql(mockConnection, "cat", "schema", "table", schema, constraints, split));
 
-        assertTrue(ex.getMessage().contains("High marker should never use ABOVE bound"));
-        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(),
-                ex.getErrorDetails().errorCode());
+        assertTrue(ex.getMessage().contains(expectedMessageFragment));
+        assertEquals(expectedErrorCode.toString(), ex.getErrorDetails().errorCode());
+    }
+
+    private Schema intColumnSchema(String columnName)
+    {
+        return new Schema(List.of(new Field(columnName, FieldType.nullable(INT.getType()), null)));
+    }
+
+    private Constraints constraintsForRange(String columnName, Range range)
+    {
+        return new Constraints(
+                Map.of(columnName, createValueSetWithRange(range)),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Constraints.DEFAULT_NO_LIMIT,
+                Collections.emptyMap(),
+                null);
     }
 
     private Range createRangeWithBounds(Marker.Bound lowerBound, Marker.Bound upperBound)
