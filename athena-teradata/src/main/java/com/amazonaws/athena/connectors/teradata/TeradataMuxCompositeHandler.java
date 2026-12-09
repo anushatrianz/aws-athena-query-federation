@@ -32,4 +32,10 @@ public class TeradataMuxCompositeHandler
     {
         super(TeradataMuxMetadataHandler.class, TeradataMuxRecordHandler.class, TeradataMetadataHandler.class, TeradataRecordHandler.class);
     }
+
+    @Override
+    public Exception handleException(Exception e)
+    {
+        return TeradataCompositeHandler.handleTeradataException(super.handleException(e));
+    }
 }

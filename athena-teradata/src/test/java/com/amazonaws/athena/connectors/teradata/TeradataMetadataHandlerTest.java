@@ -421,8 +421,8 @@ public class TeradataMetadataHandlerTest
         this.teradataMetadataHandler.doGetTable(this.blockAllocator, new GetTableRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG, inputTableName, Collections.emptyMap()));
     }
 
-    @Test(expected = RuntimeException.class)
-    public void doGetTable_withEmptyResultSet_throwsRuntimeException() throws Exception
+    @Test(expected = com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException.class)
+    public void doGetTable_withEmptyResultSet_throwsAthenaConnectorException() throws Exception
     {
         TableName inputTableName = new TableName(TEST_SCHEMA, TEST_TABLE);
         this.teradataMetadataHandler.doGetTable(this.blockAllocator, new GetTableRequest(this.federatedIdentity, TEST_QUERY_ID, TEST_CATALOG, inputTableName, Collections.emptyMap()));
