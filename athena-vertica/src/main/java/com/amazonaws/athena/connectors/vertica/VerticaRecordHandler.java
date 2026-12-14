@@ -30,8 +30,11 @@ import com.amazonaws.athena.connector.lambda.data.writers.holders.NullableDecima
 import com.amazonaws.athena.connector.lambda.data.writers.holders.NullableVarBinaryHolder;
 import com.amazonaws.athena.connector.lambda.data.writers.holders.NullableVarCharHolder;
 import com.amazonaws.athena.connector.lambda.domain.Split;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.RecordHandler;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import org.apache.arrow.dataset.file.FileFormat;
 import org.apache.arrow.dataset.file.FileSystemDatasetFactory;
 import org.apache.arrow.dataset.jni.NativeMemoryPool;
@@ -151,7 +154,8 @@ public class VerticaRecordHandler
                 }
                 reader.close();
             } catch (Exception e) {
-                throw new RuntimeException("Error in connecting to S3 and selecting the object content for object : " + s3ObjectKey, e);
+                throw VerticaCompositeHandler.toAthenaConnectorException(
+                        "Error in connecting to S3 and selecting the object content for object : " + s3ObjectKey, e);
             }
         }
 
@@ -311,7 +315,9 @@ public class VerticaRecordHandler
                     }
                 };
             default:
-                throw new RuntimeException("Unhandled type " + fieldType);
+                throw new AthenaConnectorException("Unhandled type " + fieldType, ErrorDetails.builder()
+                        .errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString())
+                        .build());
         }
     }
 

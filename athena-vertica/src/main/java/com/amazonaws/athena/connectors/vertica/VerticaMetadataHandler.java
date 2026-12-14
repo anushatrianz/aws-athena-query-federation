@@ -288,6 +288,9 @@ public class VerticaMetadataHandler
         String preparedSQLStmt;
 
         if (!request.getTableName().getQualifiedTableName().equalsIgnoreCase(queryPassthrough.getFunctionSignature())) {
+            // Best practice: check access here (layout path), before withColumns.
+            // Vertica often returns empty getColumns for privilege-denied tables.
+            testAccess(connection, tableName);
 
             DatabaseMetaData dbMetadata = connection.getMetaData();
             ResultSet definition = dbMetadata.getColumns(null, tableName.getSchemaName(), tableName.getTableName(), null);
@@ -338,7 +341,7 @@ public class VerticaMetadataHandler
         try {
             connection = getJdbcConnectionFactory().getConnection(getCredentialProvider());
         } catch (Exception e) {
-            throw new RuntimeException("connection failed ", e);
+            throw VerticaCompositeHandler.toAthenaConnectorException("connection failed ", e);
         }
         Set<Split> splits = new HashSet<>();
         String exportBucket = getS3ExportBucket();
@@ -346,7 +349,6 @@ public class VerticaMetadataHandler
         Constraints constraints  = request.getConstraints();
         String s3ExportBucket = getS3ExportBucket();
         String sqlStatement;
-        //testing if the user has access to the requested table
 
         FieldReader fieldReaderQid = request.getPartitions().getFieldReader("queryId");
         String queryID  = fieldReaderQid.readText().toString();
@@ -363,7 +365,7 @@ public class VerticaMetadataHandler
             logger.info("Vertica Export Statement: {}", sqlStatement);
         }
         else {
-            testAccess(connection, request.getTableName());
+            // Access already validated in getPartitions.
             sqlStatement = fieldReaderPS.readText().toString();
         }
         String catalogName = request.getCatalogName();
@@ -441,7 +443,7 @@ public class VerticaMetadataHandler
             //execute the query to export the data to S3
             exportSQL.execute();
         } catch (SQLException e) {
-            throw new RuntimeException("Exception in executing query in vertica ", e);
+            throw VerticaCompositeHandler.toAthenaConnectorException("Exception in executing query in vertica ", e);
         }
     }
 
@@ -459,7 +461,8 @@ public class VerticaMetadataHandler
         }
         catch (SdkClientException e)
         {
-            throw new RuntimeException("Exception listing the exported objects : " + e.getMessage(), e);
+            throw VerticaCompositeHandler.toAthenaConnectorException(
+                    "Exception listing the exported objects : " + e.getMessage(), e);
         }
         return listObjectsResponse.contents();
     }
@@ -471,17 +474,11 @@ public class VerticaMetadataHandler
             PreparedStatement testAccessSql = conn.prepareStatement(sql);
             ResultSet resultSet = testAccessSql.executeQuery();
         } catch (Exception e) {
-            if (e.getMessage().contains("Permission denied")) {
-                throw new RuntimeException("Permission Denied: " + e.getMessage());
-            } else if (e.getMessage().contains("Insufficient privilege")) {
-                throw new RuntimeException("Insufficient privilege" + e.getMessage());
-            } else {
-                throw new RuntimeException(e.getMessage());
-            }
+            // Classify via SQLSTATE/message (42501, Permission denied, etc.) → AccessDenied.
+            throw VerticaCompositeHandler.toAthenaConnectorException(
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName(), e);
         }
         logger.info("User has access to {}.{}", table.getSchemaName(), table.getTableName());
-
-
     }
 
     public String getS3ExportBucket()

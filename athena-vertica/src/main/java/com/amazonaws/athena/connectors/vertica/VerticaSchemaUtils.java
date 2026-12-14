@@ -74,7 +74,7 @@ public class VerticaSchemaUtils
         }
         catch(SQLException e)
         {
-            throw new RuntimeException("Error in building the table schema: " + e.getMessage(), e);
+            throw VerticaCompositeHandler.toAthenaConnectorException("Error in building the table schema: " + e.getMessage(), e);
         }
 
     }

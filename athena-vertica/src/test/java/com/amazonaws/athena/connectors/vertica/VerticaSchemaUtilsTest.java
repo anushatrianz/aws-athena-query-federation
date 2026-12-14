@@ -20,6 +20,7 @@
 package com.amazonaws.athena.connectors.vertica;
 
 import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.Before;
 import org.junit.Test;
@@ -62,6 +63,8 @@ public class VerticaSchemaUtilsTest extends TestBase
         this.tableName = Mockito.mock(TableName.class);
 
         Mockito.when(connection.getMetaData()).thenReturn(databaseMetaData);
+        Mockito.when(tableName.getSchemaName()).thenReturn("testSchema");
+        Mockito.when(tableName.getTableName()).thenReturn("testTable1");
     }
 
     @Test
@@ -128,11 +131,24 @@ public class VerticaSchemaUtilsTest extends TestBase
         VerticaSchemaUtils verticaSchemaUtils = new VerticaSchemaUtils();
         try {
             verticaSchemaUtils.buildTableSchema(connection, tableName);
-            fail("Expected RuntimeException");
-        } catch (RuntimeException e) {
+            fail("Expected AthenaConnectorException");
+        } catch (AthenaConnectorException e) {
             assertTrue(e.getMessage().contains("Error in building the table schema"));
             assertTrue(e.getCause() instanceof SQLException);
         }
+    }
+
+    @Test
+    public void buildTableSchema_emptyColumns_returnsEmptySchema() throws SQLException
+    {
+        ResultSet empty = Mockito.mock(ResultSet.class);
+        when(empty.next()).thenReturn(false);
+        when(databaseMetaData.getColumns(null, tableName.getSchemaName(), tableName.getTableName(), null))
+                .thenReturn(empty);
+
+        VerticaSchemaUtils verticaSchemaUtils = new VerticaSchemaUtils();
+        Schema schema = verticaSchemaUtils.buildTableSchema(connection, tableName);
+        assertTrue(schema.getFields().isEmpty());
     }
 
     @Test

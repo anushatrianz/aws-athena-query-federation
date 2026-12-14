@@ -21,12 +21,15 @@ package com.amazonaws.athena.connectors.vertica.query;
 
 import com.amazonaws.athena.connector.lambda.data.BlockUtils;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Constraints;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.google.common.base.Joiner;
 import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.commons.lang3.Validate;
 import org.stringtemplate.v4.ST;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -100,6 +103,13 @@ public class VerticaExportQueryBuilder {
         // get the column names from the table schema
         StringBuilder colN = new StringBuilder();
         List<Field> fields = tableSchema.getFields();
+        if (fields == null || fields.isEmpty()) {
+            // Missing/empty table schema previously crashed on deleteCharAt(-1).
+            throw new AthenaConnectorException("Could not find table columns for export query",
+                    ErrorDetails.builder()
+                            .errorCode(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString())
+                            .build());
+        }
         for(Field f : fields)
         {
             /*
@@ -107,7 +117,7 @@ public class VerticaExportQueryBuilder {
             to the timestamp column to export the field as a VARCHAR.
              */
             String col_type = mapOfNamesAndTypes.get(f.getName().toLowerCase());
-            if(col_type.equals("timestamp") || col_type.equals("timestamptz"))
+            if(col_type != null && (col_type.equals("timestamp") || col_type.equals("timestamptz")))
             {
                 String castedField = castTimestamp(f.getName());
                 colN.append(castedField).append(",");

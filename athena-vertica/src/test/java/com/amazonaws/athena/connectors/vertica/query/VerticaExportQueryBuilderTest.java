@@ -19,6 +19,7 @@
  */
 package com.amazonaws.athena.connectors.vertica.query;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.Before;
@@ -27,9 +28,11 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.stringtemplate.v4.ST;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.sql.ResultSet;
 import java.util.Arrays;
+import java.util.Collections;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
@@ -163,6 +166,17 @@ public class VerticaExportQueryBuilderTest {
     public void withColumns_NullSchema_ShouldThrowException() throws Exception {
         mockResultSet(new String[]{"id", "name"}, new String[]{"integer", "varchar"});
         builder.withColumns(resultSet, null);
+    }
+
+    @Test
+    public void withColumns_EmptySchema_ShouldThrowEntityNotFound() throws Exception {
+        when(resultSet.next()).thenReturn(false);
+        when(schema.getFields()).thenReturn(Collections.emptyList());
+
+        AthenaConnectorException thrown = assertThrows(AthenaConnectorException.class,
+                () -> builder.withColumns(resultSet, schema));
+        assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(),
+                thrown.getErrorDetails().errorCode());
     }
 
     @Test

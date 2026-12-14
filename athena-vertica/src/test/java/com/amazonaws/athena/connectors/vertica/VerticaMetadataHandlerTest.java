@@ -187,6 +187,8 @@ public class VerticaMetadataHandlerTest extends TestBase
         Mockito.lenient().when(this.secretsManager.getSecretValue(Mockito.eq(GetSecretValueRequest.builder().secretId("testSecret").build())))
                 .thenReturn(GetSecretValueResponse.builder().secretString("{\"username\": \"testUser\", \"password\": \"testPassword\"}").build());
         Mockito.when(connection.getMetaData()).thenReturn(databaseMetaData);
+        Mockito.lenient().when(tableName.getSchemaName()).thenReturn(TEST_SCHEMA);
+        Mockito.lenient().when(tableName.getTableName()).thenReturn(TEST_TABLE);
 
         this.jdbcConnectionFactory = Mockito.mock(JdbcConnectionFactory.class, Mockito.RETURNS_DEEP_STUBS);
         this.connection = Mockito.mock(Connection.class, Mockito.RETURNS_DEEP_STUBS);
