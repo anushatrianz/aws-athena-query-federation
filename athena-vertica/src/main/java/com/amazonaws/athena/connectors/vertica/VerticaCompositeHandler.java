@@ -105,19 +105,19 @@ public class VerticaCompositeHandler
 
     private static FederationSourceErrorCode getErrorCode(Exception e)
     {
-        if (findCause(e, UnknownHostException.class) != null
-                || findCause(e, ConnectException.class) != null
-                || findCause(e, NoRouteToHostException.class) != null) {
+        if (CompositeHandler.findCause(e, UnknownHostException.class) != null
+                || CompositeHandler.findCause(e, ConnectException.class) != null
+                || CompositeHandler.findCause(e, NoRouteToHostException.class) != null) {
             return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
         }
-        if (findCause(e, SocketTimeoutException.class) != null) {
+        if (CompositeHandler.findCause(e, SocketTimeoutException.class) != null) {
             return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
         }
-        if (findCause(e, SQLInvalidAuthorizationSpecException.class) != null) {
+        if (CompositeHandler.findCause(e, SQLInvalidAuthorizationSpecException.class) != null) {
             return FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION;
         }
 
-        S3Exception s3Exception = findCause(e, S3Exception.class);
+        S3Exception s3Exception = CompositeHandler.findCause(e, S3Exception.class);
         if (s3Exception != null) {
             int status = s3Exception.statusCode();
             if (status == 403) {
@@ -129,7 +129,7 @@ public class VerticaCompositeHandler
         }
 
         // Secrets Manager: Deny → often HTTP 400 + AccessDeniedException; missing secret → ResourceNotFoundException.
-        AwsServiceException awsServiceException = findCause(e, AwsServiceException.class);
+        AwsServiceException awsServiceException = CompositeHandler.findCause(e, AwsServiceException.class);
         if (awsServiceException != null) {
             LOGGER.warn("awsServiceExceptionstatusCode() " + awsServiceException.statusCode());
             String awsErrorCode = awsServiceException.awsErrorDetails() != null
@@ -144,7 +144,7 @@ public class VerticaCompositeHandler
             }
         }
 
-        SQLException sqlException = findCause(e, SQLException.class);
+        SQLException sqlException = CompositeHandler.findCause(e, SQLException.class);
         if (sqlException != null) {
             FederationSourceErrorCode fromSql = getErrorCodeFromSql(sqlException);
             if (fromSql != null) {
@@ -172,20 +172,5 @@ public class VerticaCompositeHandler
     private static boolean containsIgnoreCase(String text, String searchText)
     {
         return text.toLowerCase().contains(searchText.toLowerCase());
-    }
-
-    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
-    {
-        Throwable current = throwable;
-        while (current != null) {
-            if (type.isInstance(current)) {
-                return type.cast(current);
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return null;
     }
 }
