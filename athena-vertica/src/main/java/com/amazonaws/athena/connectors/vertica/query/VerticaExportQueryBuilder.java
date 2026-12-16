@@ -199,7 +199,11 @@ public class VerticaExportQueryBuilder {
                     break;
 
                 default:
-                    throw new UnsupportedOperationException(String.format("Can't handle type: %s, %s", typeAndValue.getType(), minorTypeForArrowType));
+                    throw new AthenaConnectorException(
+                            String.format("Can't handle type: %s, %s", typeAndValue.getType(), minorTypeForArrowType),
+                            ErrorDetails.builder()
+                                    .errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString())
+                                    .build());
             }
         }
         this.constraintValues =  sqlTemplate.render();

@@ -21,8 +21,6 @@ package com.amazonaws.athena.connectors.vertica;
 
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.CompositeHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.services.glue.model.ErrorDetails;
 import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
@@ -49,8 +47,6 @@ import static com.amazonaws.athena.connectors.vertica.VerticaSchemaUtils.setupNa
 public class VerticaCompositeHandler
         extends CompositeHandler
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(VerticaCompositeHandler.class);
-    
     /** Vertica SQLSTATE: insufficient privilege (Permission denied / Insufficient privilege). */
     private static final String VERTICA_INSUFFICIENT_PRIVILEGE = "42501";
     /** Vertica SQLSTATE: undefined table / relation does not exist. */
@@ -119,23 +115,16 @@ public class VerticaCompositeHandler
 
         S3Exception s3Exception = CompositeHandler.findCause(e, S3Exception.class);
         if (s3Exception != null) {
-            int status = s3Exception.statusCode();
-            if (status == 403) {
-                return FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION;
-            }
-            if (status == 404) {
-                return FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION;
-            }
+            return CompositeHandler.mapHTTPErrorCode(s3Exception.statusCode());
         }
 
         // Secrets Manager: Deny → often HTTP 400 + AccessDeniedException; missing secret → ResourceNotFoundException.
+        // Prefer AWS error code over HTTP status (deny is frequently returned as 400).
         AwsServiceException awsServiceException = CompositeHandler.findCause(e, AwsServiceException.class);
         if (awsServiceException != null) {
-            LOGGER.warn("awsServiceExceptionstatusCode() " + awsServiceException.statusCode());
             String awsErrorCode = awsServiceException.awsErrorDetails() != null
                     ? awsServiceException.awsErrorDetails().errorCode()
                     : null;
-            LOGGER.warn("awsServiceException.awsErrorDetails().errorCode "+awsErrorCode);
             if ("AccessDeniedException".equals(awsErrorCode)) {
                 return FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION;
             }
@@ -167,10 +156,5 @@ public class VerticaCompositeHandler
         }
 
         return null;
-    }
-
-    private static boolean containsIgnoreCase(String text, String searchText)
-    {
-        return text.toLowerCase().contains(searchText.toLowerCase());
     }
 }
