@@ -127,8 +127,11 @@ public class BigQueryCompositeHandler
 
     /**
      * Maps the BigQuery error reason to a FederationSourceErrorCode.
-     * See https://cloud.google.com/bigquery/docs/error-messages.
-     * The reason is more precise than the HTTP code, for example quota errors use HTTP 403.
+     * See https://docs.cloud.google.com/bigquery/docs/errors.
+     * Reason is preferred over HTTP status because one status can mean different failures
+     * (for example HTTP 403 is used for accessDenied and for quota/rate limits).
+     * Unmapped reasons fall back to {@link #mapHTTPErrorCode(int)} for BigQueryException,
+     * or to InvalidInput for JobException / BigQuerySQLException.
      *
      * @return The error code, or null when the reason is missing or not mapped.
      */
@@ -147,9 +150,11 @@ public class BigQueryCompositeHandler
             case "invalid":
             case "invalidQuery":
             case "duplicate":
+            case "responseTooLarge":
                 return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
             case "rateLimitExceeded":
             case "quotaExceeded":
+            case "apiLimitExceeded":
                 return FederationSourceErrorCode.THROTTLING_EXCEPTION;
             case "backendError":
             case "internalError":

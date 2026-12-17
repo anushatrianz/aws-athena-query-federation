@@ -193,6 +193,26 @@ public class BigQueryCompositeHandlerTest
     }
 
     @Test
+    public void handleBigQueryException_responseTooLargeWithHttp403_returnsInvalidInput()
+    {
+        // responseTooLarge uses HTTP 403, which would otherwise be reported as AccessDenied.
+        BigQueryException exception = new BigQueryException(403, "Response too large to return",
+                new BigQueryError("responseTooLarge", "global", "Response too large to return"));
+
+        assertErrorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION, BigQueryCompositeHandler.handleBigQueryException(exception));
+    }
+
+    @Test
+    public void handleBigQueryException_apiLimitExceededWithHttp403_returnsThrottling()
+    {
+        // apiLimitExceeded uses HTTP 403, which would otherwise be reported as AccessDenied.
+        BigQueryException exception = new BigQueryException(403, "API limit exceeded",
+                new BigQueryError("apiLimitExceeded", "global", "API limit exceeded"));
+
+        assertErrorCode(FederationSourceErrorCode.THROTTLING_EXCEPTION, BigQueryCompositeHandler.handleBigQueryException(exception));
+    }
+
+    @Test
     public void handleBigQueryException_unknownReason_fallsBackToHttpCode()
     {
         BigQueryException exception = new BigQueryException(404, "Not found: Table",

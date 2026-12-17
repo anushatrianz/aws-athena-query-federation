@@ -208,7 +208,7 @@ public class BigQueryMetadataHandler
     public GetTableResponse doGetQueryPassthroughSchema(BlockAllocator allocator, GetTableRequest request) throws Exception
     {
         if (!request.isQueryPassthrough()) {
-            throw new AthenaConnectorException("No Query passed through for table " + request.getTableName(),
+            throw new AthenaConnectorException("No Query passed through [{}]" + request,
                     ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
         queryPassthrough.verify(request.getQueryPassthroughArguments());
