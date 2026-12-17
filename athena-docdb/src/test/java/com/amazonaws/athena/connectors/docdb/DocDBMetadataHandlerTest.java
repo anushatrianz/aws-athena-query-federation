@@ -456,7 +456,8 @@ public class DocDBMetadataHandlerTest
             GetTableResponse res = caseInsensitiveHandler.doGetTable(allocator, req);
             fail("doGetTableCaseInsensitiveMatchMultipleMatch should failed");
         } catch(AthenaConnectorException ex){
-            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2", ex.getMessage());
+            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2 ["
+                    + FederationSourceErrorCode.INVALID_INPUT_EXCEPTION + "]", ex.getMessage());
             assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
