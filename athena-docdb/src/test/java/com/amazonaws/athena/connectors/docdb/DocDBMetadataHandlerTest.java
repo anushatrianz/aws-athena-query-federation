@@ -41,6 +41,7 @@ import com.amazonaws.athena.connector.lambda.metadata.ListTablesRequest;
 import com.amazonaws.athena.connector.lambda.metadata.ListTablesResponse;
 import com.amazonaws.athena.connector.lambda.metadata.MetadataRequestType;
 import com.amazonaws.athena.connector.lambda.metadata.MetadataResponse;
+import com.amazonaws.athena.connector.lambda.security.FederatedIdentity;
 import com.amazonaws.athena.connector.lambda.security.LocalKeyFactory;
 import com.google.common.collect.ImmutableList;
 import com.mongodb.client.FindIterable;
@@ -84,6 +85,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.amazonaws.athena.connector.lambda.connection.EnvironmentConstants.FAS_TOKEN;
 import static com.amazonaws.athena.connector.lambda.domain.predicate.Constraints.DEFAULT_NO_LIMIT;
 import static com.amazonaws.athena.connector.lambda.metadata.ListTablesRequest.UNLIMITED_PAGE_SIZE_VALUE;
 import static org.junit.Assert.assertEquals;
@@ -454,7 +456,7 @@ public class DocDBMetadataHandlerTest
             GetTableResponse res = caseInsensitiveHandler.doGetTable(allocator, req);
             fail("doGetTableCaseInsensitiveMatchMultipleMatch should failed");
         } catch(AthenaConnectorException ex){
-            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2 [InvalidInputException]", ex.getMessage());
+            assertEquals("Schema name is empty or more than 1 for case insensitive match. schemaName: deFAULT, size: 2", ex.getMessage());
             assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         }
     }
@@ -852,10 +854,17 @@ public class DocDBMetadataHandlerTest
     private Map<String, String> federatedConfigOptions()
     {
         Map<String, String> opts = new HashMap<>();
+        // Required so isRequestFederated(...) is true and getConnStr uses the federated builder.
+        opts.put(FAS_TOKEN, "test-fas-token");
         opts.put("secret_arn", "arn:aws:secretsmanager:us-east-1:123456789012:secret:docdb-abc");
         opts.put("HOST", "realhost.docdb.amazonaws.com");
         opts.put("PORT", "27017");
         return opts;
+    }
+
+    private FederatedIdentity federatedIdentity(Map<String, String> configOptions)
+    {
+        return new FederatedIdentity("arn", "account", Collections.emptyMap(), Collections.emptyList(), configOptions);
     }
 
     private void stubSecret(String secretString)
@@ -868,15 +877,11 @@ public class DocDBMetadataHandlerTest
     private AthenaConnectorException assertFederatedFailure(Map<String, String> opts, String expectedMessage,
                                                             FederationSourceErrorCode expectedCode) throws Exception
     {
-        java.lang.reflect.Method method = DocDBMetadataHandler.class
-                .getDeclaredMethod("getConnectionStringForFederatedRequests", Map.class);
-        method.setAccessible(true);
+        ListSchemasRequest req = new ListSchemasRequest(federatedIdentity(opts), QUERY_ID, DEFAULT_CATALOG);
         try {
-            method.invoke(handler, opts);
+            handler.doListSchemaNames(allocator, req);
         }
-        catch (java.lang.reflect.InvocationTargetException e) {
-            assertTrue("Expected AthenaConnectorException but got " + e.getCause(), e.getCause() instanceof AthenaConnectorException);
-            AthenaConnectorException ex = (AthenaConnectorException) e.getCause();
+        catch (AthenaConnectorException ex) {
             assertTrue("Unexpected message: " + ex.getMessage(), ex.getMessage().contains(expectedMessage));
             assertEquals(expectedCode.toString(), ex.getErrorDetails().errorCode());
             return ex;

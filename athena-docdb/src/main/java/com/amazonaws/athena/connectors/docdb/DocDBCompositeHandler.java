@@ -22,7 +22,6 @@ package com.amazonaws.athena.connectors.docdb;
 import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.CompositeHandler;
 import com.mongodb.MongoCommandException;
-import com.mongodb.MongoException;
 import com.mongodb.MongoSecurityException;
 import com.mongodb.MongoTimeoutException;
 import software.amazon.awssdk.services.glue.model.ErrorDetails;
@@ -38,13 +37,13 @@ public class DocDBCompositeHandler
         extends CompositeHandler
 {
     /**
-     * MongoDB / DocumentDB server error: not authorized on database/collection.
-     * @see <a href="https://www.mongodb.com/docs/manual/reference/error-codes/">MongoDB error codes</a>
+     * DocumentDB / MongoDB-compatible server error: not authorized on database/collection.
+     * @see <a href="https://docs.aws.amazon.com/documentdb/latest/devguide/error-codes.html">Amazon DocumentDB error codes</a>
      */
     private static final int MONGO_UNAUTHORIZED = 13;
-    /** MongoDB / DocumentDB server error: authentication failed. */
+    /** DocumentDB / MongoDB-compatible server error: authentication failed. */
     private static final int MONGO_AUTHENTICATION_FAILED = 18;
-    /** MongoDB / DocumentDB server error: namespace (database/collection) not found. */
+    /** DocumentDB / MongoDB-compatible server error: namespace (database/collection) not found. */
     private static final int MONGO_NAMESPACE_NOT_FOUND = 26;
 
     public DocDBCompositeHandler()
@@ -78,21 +77,21 @@ public class DocDBCompositeHandler
     private static FederationSourceErrorCode getErrorCode(Exception e)
     {
         // Wrong password / SCRAM auth failure from the driver.
-        if (findCause(e, MongoSecurityException.class) != null) {
+        if (CompositeHandler.findCause(e, MongoSecurityException.class) != null) {
             return FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION;
         }
 
         // Bad hostname in connection string / DNS failure (often under MongoSocketOpenException).
-        if (findCause(e, UnknownHostException.class) != null) {
+        if (CompositeHandler.findCause(e, UnknownHostException.class) != null) {
             return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
         }
         
-        if (findCause(e, MongoTimeoutException.class) != null) {
+        if (CompositeHandler.findCause(e, MongoTimeoutException.class) != null) {
             return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
         }
 
         // Stable DocumentDB/MongoDB command error codes on the wire.
-        MongoCommandException commandException = findCause(e, MongoCommandException.class);
+        MongoCommandException commandException = CompositeHandler.findCause(e, MongoCommandException.class);
         if (commandException != null) {
             switch (commandException.getErrorCode()) {
                 case MONGO_AUTHENTICATION_FAILED:
@@ -102,28 +101,12 @@ public class DocDBCompositeHandler
                 case MONGO_NAMESPACE_NOT_FOUND:
                     return FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION;
                 default:
-                    return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
+                    // Unrecognized command error codes are failures we did not map explicitly.
+                    return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
             }
         }
 
-        if (findCause(e, MongoException.class) != null) {
-            return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
-        }
+        // Unrecognized failures (including generic MongoException) map to internal service error.
         return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
-    }
-
-    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
-    {
-        Throwable current = throwable;
-        while (current != null) {
-            if (type.isInstance(current)) {
-                return type.cast(current);
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return null;
     }
 }

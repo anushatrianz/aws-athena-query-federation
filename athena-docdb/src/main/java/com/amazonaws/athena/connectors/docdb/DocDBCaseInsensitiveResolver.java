@@ -71,7 +71,7 @@ public class DocDBCaseInsensitiveResolver
                     .filter(candidateTableName -> candidateTableName.equalsIgnoreCase(unresolvedTableName))
                     .collect(Collectors.toList());
             if (candidateTableNames.size() != 1) {
-                throw new AthenaConnectorException(String.format("Table name is empty or more than 1 for case insensitive match. schemaName: %s, size: %d",
+                throw new AthenaConnectorException(String.format("Table name is empty or more than 1 for case insensitive match. tableName: %s, size: %d",
                         unresolvedTableName, candidateTableNames.size()),
                         ErrorDetails.builder().errorCode(getMatchErrorCode(candidateTableNames.size()).toString()).build());
             }

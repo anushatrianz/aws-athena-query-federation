@@ -50,7 +50,7 @@ public class DocDBCompositeHandlerTest
 
         assertTrue(result instanceof AthenaConnectorException);
         AthenaConnectorException ex = (AthenaConnectorException) result;
-        assertEquals(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
+        assertEquals(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString(), ex.getErrorDetails().errorCode());
         assertTrue(ex.getMessage().contains("Mongo failure"));
         assertSame("Original driver exception should be kept as the cause", mongoException, ex.getCause());
     }
@@ -112,6 +112,16 @@ public class DocDBCompositeHandlerTest
                 commandException(26, "namespace not found"));
 
         assertEquals(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString(),
+                ((AthenaConnectorException) result).getErrorDetails().errorCode());
+    }
+
+    @Test
+    public void handleDocDBException_withUnrecognizedCommandCode_returnsInternalServiceException()
+    {
+        Exception result = DocDBCompositeHandler.handleDocDBException(
+                commandException(2, "BadValue"));
+
+        assertEquals(FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION.toString(),
                 ((AthenaConnectorException) result).getErrorDetails().errorCode());
     }
 
