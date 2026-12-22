@@ -57,6 +57,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.glue.GlueClient;
 import software.amazon.awssdk.services.glue.model.Column;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.glue.model.StorageDescriptor;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.timestreamquery.TimestreamQueryClient;
@@ -67,6 +68,7 @@ import software.amazon.awssdk.services.timestreamquery.model.QueryResponse;
 import software.amazon.awssdk.services.timestreamquery.model.Row;
 import software.amazon.awssdk.services.timestreamquery.model.ScalarType;
 import software.amazon.awssdk.services.timestreamquery.model.Type;
+import software.amazon.awssdk.services.timestreamquery.model.ValidationException;
 import software.amazon.awssdk.services.timestreamwrite.TimestreamWriteClient;
 import software.amazon.awssdk.services.timestreamwrite.model.Database;
 import software.amazon.awssdk.services.timestreamwrite.model.ListDatabasesRequest;
@@ -720,5 +722,134 @@ public class TimestreamMetadataHandlerTest
             assertTrue("Message should mention the column name", e.getMessage().contains("my_time_series"));
             assertTrue("Message should mention docs link", e.getMessage().contains("connectors-timestream.html"));
         }
+    }
+
+    @Test
+    public void doListTables_schemaNotFoundIgnoringCase_throwsEntityNotFound()
+            throws Exception
+    {
+        when(mockTsMeta.listTables(nullable(software.amazon.awssdk.services.timestreamwrite.model.ListTablesRequest.class)))
+                .thenThrow(software.amazon.awssdk.services.timestreamwrite.model.ResourceNotFoundException.builder().message("not found").build());
+        when(mockTsMeta.listDatabases(nullable(ListDatabasesRequest.class)))
+                .thenReturn(ListDatabasesResponse.builder().databases(Database.builder().databaseName("other_db").build()).build());
+
+        ListTablesRequest req = new ListTablesRequest(identity, "queryId", "default", "missing_db", null, UNLIMITED_PAGE_SIZE_VALUE);
+        try {
+            handler.doListTables(allocator, req);
+            fail("Expected AthenaConnectorException for missing schema");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+            assertTrue(e.getMessage().contains("schema name missing_db"));
+        }
+    }
+
+    @Test
+    public void doGetTable_tableNotFoundIgnoringCase_throwsEntityNotFound()
+            throws Exception
+    {
+        when(mockGlue.getTable(nullable(software.amazon.awssdk.services.glue.model.GetTableRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.glue.model.GetTableResponse.builder().build());
+        when(mockTsQuery.query(nullable(QueryRequest.class)))
+                .thenThrow(ValidationException.builder().message("table does not exist").build());
+        when(mockTsMeta.listDatabases(nullable(ListDatabasesRequest.class)))
+                .thenReturn(ListDatabasesResponse.builder().databases(Database.builder().databaseName(defaultSchema).build()).build());
+        when(mockTsMeta.listTables(nullable(software.amazon.awssdk.services.timestreamwrite.model.ListTablesRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.timestreamwrite.model.ListTablesResponse.builder()
+                        .tables(Table.builder().databaseName(defaultSchema).tableName("other_table").build()).build());
+
+        try {
+            handler.doGetTable(allocator, getTableRequest("missing_table"));
+            fail("Expected AthenaConnectorException for missing table");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+            assertTrue(e.getMessage().contains("table name missing_table"));
+        }
+    }
+
+    @Test
+    public void doGetTable_unexpectedDatumSize_throwsInvalidResponse()
+            throws Exception
+    {
+        stubDescribeResult(Row.builder().data(Datum.builder().scalarValue("col").build(),
+                Datum.builder().scalarValue("varchar").build()).build());
+
+        try {
+            handler.doGetTable(allocator, getTableRequest("table1"));
+            fail("Expected AthenaConnectorException for unexpected datum size");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION);
+            assertTrue(e.getMessage().contains("Unexpected datum size 2"));
+        }
+    }
+
+    @Test
+    public void doGetTable_unknownColumnType_throwsOperationNotSupported()
+            throws Exception
+    {
+        stubDescribeResult(Row.builder().data(Datum.builder().scalarValue("col").build(),
+                Datum.builder().scalarValue("not_a_type").build(),
+                Datum.builder().scalarValue("dimension").build()).build());
+
+        try {
+            handler.doGetTable(allocator, getTableRequest("table1"));
+            fail("Expected AthenaConnectorException for unknown type");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION);
+            assertTrue(e.getMessage().contains("Unknown type for not_a_type"));
+        }
+    }
+
+    @Test
+    public void doGetTable_nullColumnType_throwsInvalidInput()
+            throws Exception
+    {
+        stubDescribeResult(Row.builder().data(Datum.builder().scalarValue("col").build(),
+                Datum.builder().build(),
+                Datum.builder().scalarValue("dimension").build()).build());
+
+        try {
+            handler.doGetTable(allocator, getTableRequest("table1"));
+            fail("Expected AthenaConnectorException for null type");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+            assertTrue(e.getMessage().contains("Unknown type for null"));
+        }
+    }
+
+    @Test
+    public void doGetQueryPassthroughSchema_notQueryPassthrough_throwsInvalidInput()
+            throws Exception
+    {
+        try {
+            handler.doGetQueryPassthroughSchema(allocator, getTableRequest("table1"));
+            fail("Expected AthenaConnectorException when no query is passed through");
+        }
+        catch (AthenaConnectorException e) {
+            assertErrorCode(e, FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+            assertTrue(e.getMessage().startsWith("No Query passed through "));
+        }
+    }
+
+    private GetTableRequest getTableRequest(String tableName)
+    {
+        return new GetTableRequest(identity, "query-id", "default", new TableName(defaultSchema, tableName), Collections.emptyMap());
+    }
+
+    private void stubDescribeResult(Row row)
+    {
+        when(mockGlue.getTable(nullable(software.amazon.awssdk.services.glue.model.GetTableRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.glue.model.GetTableResponse.builder().build());
+        when(mockTsQuery.query(nullable(QueryRequest.class)))
+                .thenReturn(QueryResponse.builder().rows(row).build());
+    }
+
+    private static void assertErrorCode(AthenaConnectorException e, FederationSourceErrorCode expected)
+    {
+        assertEquals(expected.toString(), e.getErrorDetails().errorCode());
     }
 }

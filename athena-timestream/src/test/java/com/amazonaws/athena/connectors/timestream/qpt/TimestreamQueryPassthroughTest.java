@@ -19,6 +19,7 @@
  */
 package com.amazonaws.athena.connectors.timestream.qpt;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import org.junit.Test;
 import org.junit.rules.ExpectedException;
 
@@ -77,8 +78,8 @@ public class TimestreamQueryPassthroughTest
     }
 
 
-    @Test(expected = UnsupportedOperationException.class)
-    public void customConnectorVerifications_queryStartsWithInsert_shouldThrowUnsupportedOperationException()
+    @Test(expected = AthenaConnectorException.class)
+    public void customConnectorVerifications_queryStartsWithInsert_shouldThrowAthenaConnectorException()
     {
         Map<String, String> args = new HashMap<>();
         args.put(TimestreamQueryPassthrough.QUERY, "INSERT INTO \"database\".\"table\" (col1, col2) VALUES ('val1', 'val2')");
@@ -86,8 +87,8 @@ public class TimestreamQueryPassthroughTest
         queryPassthrough.customConnectorVerifications(args);
     }
 
-    @Test(expected = UnsupportedOperationException.class)
-    public void customConnectorVerifications_queryContainsUpdateKeyword_shouldThrowUnsupportedOperationException()
+    @Test(expected = AthenaConnectorException.class)
+    public void customConnectorVerifications_queryContainsUpdateKeyword_shouldThrowAthenaConnectorException()
     {
         Map<String, String> args = new HashMap<>();
         args.put(TimestreamQueryPassthrough.QUERY, "SELECT * FROM \"database\".\"table\" WHERE type = 'UPDATE'");

@@ -36,6 +36,7 @@ import com.amazonaws.athena.connector.lambda.data.writers.extractors.VarCharExtr
 import com.amazonaws.athena.connector.lambda.data.writers.holders.NullableVarCharHolder;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
 import com.amazonaws.athena.connector.lambda.domain.predicate.ConstraintProjector;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.GlueMetadataHandler;
 import com.amazonaws.athena.connector.lambda.handlers.RecordHandler;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
@@ -55,6 +56,8 @@ import org.apache.arrow.vector.types.pojo.Field;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.timestreamquery.TimestreamQueryClient;
@@ -260,7 +263,8 @@ public class TimestreamRecordHandler
                     buildStructExtractor(builder, nextField, curFieldNum);
                     break;
                 default:
-                    throw new RuntimeException("Unsupported field type[" + nextField.getType() + "] for field[" + nextField.getName() + "]");
+                    throw new AthenaConnectorException("Unsupported field type[" + nextField.getType() + "] for field[" + nextField.getName() + "]",
+                            ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
             }
         }
         return builder.build();
@@ -277,7 +281,8 @@ public class TimestreamRecordHandler
                                 return true;
                             }
                             if (!datum.hasTimeSeriesValue()) {
-                                throw new RuntimeException("Expected TimeSeries payload for column[" + field.getName() + "]");
+                                throw new AthenaConnectorException("Expected TimeSeries payload for column[" + field.getName() + "]",
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString()).build());
                             }
                             List<Map<String, Object>> values = buildTimeSeriesRowMaps(datum, field);
                             BlockUtils.setComplexValue(vector, rowNum, FieldResolver.DEFAULT, values);
@@ -368,7 +373,8 @@ public class TimestreamRecordHandler
             case VARCHAR:
                 return sv;
             default:
-                throw new RuntimeException("Unsupported time series measure type[" + valueField.getType() + "]");
+                throw new AthenaConnectorException("Unsupported time series measure type[" + valueField.getType() + "]",
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
         }
     }
 
@@ -391,7 +397,8 @@ public class TimestreamRecordHandler
                     }
                     return elements;
                 }
-                throw new RuntimeException("Unexpected LIST payload for field[" + field.getName() + "]");
+                throw new AthenaConnectorException("Unexpected LIST payload for field[" + field.getName() + "]",
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString()).build());
             case STRUCT:
                 if (datum.rowValue() == null) {
                     return null;

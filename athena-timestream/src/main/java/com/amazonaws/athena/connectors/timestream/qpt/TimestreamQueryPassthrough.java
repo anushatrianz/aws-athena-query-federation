@@ -19,10 +19,13 @@
  */
 package com.amazonaws.athena.connectors.timestream.qpt;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.metadata.optimizations.querypassthrough.QueryPassthroughSignature;
 import com.google.common.collect.ImmutableSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.Arrays;
 import java.util.List;
@@ -79,7 +82,8 @@ public class TimestreamQueryPassthrough implements QueryPassthroughSignature
 
         // Check if the statement starts with "SELECT" or "WITH" (for CTEs)
         if (!upperCaseStatement.startsWith("SELECT") && !upperCaseStatement.startsWith("WITH")) {
-            throw new UnsupportedOperationException("Statement must start with SELECT or WITH.");
+            throw new AthenaConnectorException("Statement must start with SELECT or WITH.",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
         }
 
         // List of disallowed keywords - these should be matched as whole words to avoid false positives
@@ -94,7 +98,8 @@ public class TimestreamQueryPassthrough implements QueryPassthroughSignature
             Pattern pattern = Pattern.compile("\\b" + Pattern.quote(keyword) + "\\b", Pattern.CASE_INSENSITIVE);
             Matcher matcher = pattern.matcher(customerPassedQuery);
             if (matcher.find()) {
-                throw new UnsupportedOperationException("Unaccepted operation; only SELECT statements are allowed. Found: " + keyword);
+                throw new AthenaConnectorException("Unaccepted operation; only SELECT statements are allowed. Found: " + keyword,
+                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
             }
         }
     }

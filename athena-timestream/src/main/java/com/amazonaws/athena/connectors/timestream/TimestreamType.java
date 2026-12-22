@@ -19,7 +19,10 @@
  */
 package com.amazonaws.athena.connectors.timestream;
 
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import org.apache.arrow.vector.types.Types;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -59,12 +62,14 @@ public enum TimestreamType
     public static TimestreamType fromId(String id)
     {
         if (id == null) {
-            throw new IllegalArgumentException("Unknown type for null");
+            throw new AthenaConnectorException("Unknown type for null",
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
         String normalized = id.trim().toLowerCase();
         TimestreamType result = TIMESTREAM_TYPEMAP.get(normalized);
         if (result == null) {
-            throw new IllegalArgumentException("Unknown type for " + id);
+            throw new AthenaConnectorException("Unknown type for " + id,
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString()).build());
         }
         return result;
     }

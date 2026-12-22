@@ -25,6 +25,7 @@ import com.amazonaws.athena.connector.lambda.data.BlockWriter;
 import com.amazonaws.athena.connector.lambda.data.SchemaBuilder;
 import com.amazonaws.athena.connector.lambda.domain.Split;
 import com.amazonaws.athena.connector.lambda.domain.TableName;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.handlers.GlueMetadataHandler;
 import com.amazonaws.athena.connector.lambda.metadata.GetDataSourceCapabilitiesRequest;
 import com.amazonaws.athena.connector.lambda.metadata.GetDataSourceCapabilitiesResponse;
@@ -50,6 +51,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.athena.AthenaClient;
 import software.amazon.awssdk.services.glue.GlueClient;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.glue.model.Table;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.timestreamquery.TimestreamQueryClient;
@@ -182,8 +185,9 @@ public class TimestreamMetadataHandler
                 .collect(Collectors.toList());
 
             if (allTableNames.size() > MAX_RESULTS) {
-                throw new RuntimeException(
-                    String.format("Exceeded maximum result size. Current doListTables result size: %d", allTableNames.size()));
+                throw new AthenaConnectorException(
+                    String.format("Exceeded maximum result size. Current doListTables result size: %d", allTableNames.size()),
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString()).build());
             }
             ListTablesResponse result = new ListTablesResponse(request.getCatalogName(), allTableNames, null);
             logger.debug("doListTables result: {}", result);
@@ -230,7 +234,9 @@ public class TimestreamMetadataHandler
             .map(Database::databaseName)
             .filter(name -> name.equalsIgnoreCase(schemaNameInsensitive))
             .findAny()
-            .orElseThrow(() -> new RuntimeException(String.format("Could not find a case-insensitive match for schema name %s", schemaNameInsensitive)));
+            .orElseThrow(() -> new AthenaConnectorException(
+                String.format("Could not find a case-insensitive match for schema name %s", schemaNameInsensitive),
+                ErrorDetails.builder().errorCode(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString()).build()));
     }
 
     private TableName findTableNameIgnoringCase(BlockAllocator blockAllocator, GetTableRequest getTableRequest)
@@ -243,7 +249,9 @@ public class TimestreamMetadataHandler
             .map(tbl -> new TableName(caseInsenstiveSchemaNameMatch, tbl.tableName()))
             .filter(tbl -> tbl.getTableName().equalsIgnoreCase(getTableRequest.getTableName().getTableName()))
             .findAny()
-            .orElseThrow(() -> new RuntimeException(String.format("Could not find a case-insensitive match for table name %s", getTableRequest.getTableName().getTableName())));
+            .orElseThrow(() -> new AthenaConnectorException(
+                String.format("Could not find a case-insensitive match for table name %s", getTableRequest.getTableName().getTableName()),
+                ErrorDetails.builder().errorCode(FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION.toString()).build()));
     }
 
    private Schema inferSchemaForTable(TableName tableName)
@@ -264,8 +272,9 @@ public class TimestreamMetadataHandler
                 List<Datum> datum = next.data();
 
                 if (datum.size() != 3) {
-                    throw new RuntimeException("Unexpected datum size " + datum.size() +
-                            " while getting schema from datum[" + datum.toString() + "]");
+                    throw new AthenaConnectorException("Unexpected datum size " + datum.size() +
+                            " while getting schema from datum[" + datum.toString() + "]",
+                            ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION.toString()).build());
                 }
 
                 Field nextField = TimestreamSchemaUtils.makeField(datum.get(0).scalarValue(), datum.get(1).scalarValue());
@@ -314,7 +323,8 @@ public class TimestreamMetadataHandler
     public GetTableResponse doGetQueryPassthroughSchema(BlockAllocator allocator, GetTableRequest request) throws Exception
     {
         if (!request.isQueryPassthrough()) {
-            throw new IllegalArgumentException("No Query passed through [{}]" + request);
+            throw new AthenaConnectorException("No Query passed through " + request,
+                    ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
         }
 
         queryPassthrough.verify(request.getQueryPassthroughArguments());

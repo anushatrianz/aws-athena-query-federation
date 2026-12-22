@@ -24,11 +24,13 @@ import com.amazonaws.athena.connector.lambda.domain.predicate.EquatableValueSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.Range;
 import com.amazonaws.athena.connector.lambda.domain.predicate.SortedRangeSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.ValueSet;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.google.common.base.Joiner;
-import com.google.common.base.Preconditions;
 import com.google.common.collect.Iterables;
 import org.apache.arrow.vector.types.Types;
 import org.apache.arrow.vector.types.pojo.ArrowType;
+import software.amazon.awssdk.services.glue.model.ErrorDetails;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -105,15 +107,18 @@ public class PredicateBuilder
                                 rangeConjuncts.add(toPredicate(columnName, ">=", range.getLow().getValue(), valueSet.getType()));
                                 break;
                             case BELOW:
-                                throw new IllegalArgumentException("Low marker should never use BELOW bound");
+                                throw new AthenaConnectorException("Low marker should never use BELOW bound",
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                             default:
-                                throw new AssertionError("Unhandled bound: " + range.getLow().getBound());
+                                throw new AthenaConnectorException("Unhandled bound: " + range.getLow().getBound(),
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                         }
                     }
                     if (!range.getHigh().isUpperUnbounded()) {
                         switch (range.getHigh().getBound()) {
                             case ABOVE:
-                                throw new IllegalArgumentException("High marker should never use ABOVE bound");
+                                throw new AthenaConnectorException("High marker should never use ABOVE bound",
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                             case EXACTLY:
                                 rangeConjuncts.add(toPredicate(columnName, "<=", range.getHigh().getValue(), valueSet.getType()));
                                 break;
@@ -121,11 +126,15 @@ public class PredicateBuilder
                                 rangeConjuncts.add(toPredicate(columnName, "<", range.getHigh().getValue(), valueSet.getType()));
                                 break;
                             default:
-                                throw new AssertionError("Unhandled bound: " + range.getHigh().getBound());
+                                throw new AthenaConnectorException("Unhandled bound: " + range.getHigh().getBound(),
+                                        ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
                         }
                     }
                     // If rangeConjuncts is null, then the range was ALL, which should already have been checked for
-                    Preconditions.checkState(!rangeConjuncts.isEmpty());
+                    if (rangeConjuncts.isEmpty()) {
+                        throw new AthenaConnectorException("Range conjuncts must not be empty for column " + columnName,
+                                ErrorDetails.builder().errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString()).build());
+                    }
                     disjuncts.add("(" + Joiner.on(" AND ").join(rangeConjuncts) + ")");
                 }
             }

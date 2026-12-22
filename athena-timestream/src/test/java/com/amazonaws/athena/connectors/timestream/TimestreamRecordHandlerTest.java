@@ -33,6 +33,7 @@ import com.amazonaws.athena.connector.lambda.domain.predicate.EquatableValueSet;
 import com.amazonaws.athena.connector.lambda.domain.predicate.ValueSet;
 import com.amazonaws.athena.connector.lambda.domain.spill.S3SpillLocation;
 import com.amazonaws.athena.connector.lambda.domain.spill.SpillLocation;
+import com.amazonaws.athena.connector.lambda.exceptions.AthenaConnectorException;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsRequest;
 import com.amazonaws.athena.connector.lambda.records.ReadRecordsResponse;
 import com.amazonaws.athena.connector.lambda.records.RecordResponse;
@@ -59,6 +60,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.glue.model.FederationSourceErrorCode;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
@@ -70,6 +72,7 @@ import software.amazon.awssdk.services.timestreamquery.model.Datum;
 import software.amazon.awssdk.services.timestreamquery.model.QueryRequest;
 import software.amazon.awssdk.services.timestreamquery.model.QueryResponse;
 import software.amazon.awssdk.services.timestreamquery.model.Row;
+import software.amazon.awssdk.services.timestreamquery.model.TimeSeriesDataPoint;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -89,6 +92,7 @@ import static com.amazonaws.athena.connectors.timestream.TestUtils.makeMockQuery
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
@@ -860,6 +864,82 @@ public class TimestreamRecordHandlerTest
 
         assertEquals(1, response.getRecordCount());
         assertNotNull(response.getRecords().getFieldReader("info").readObject());
+    }
+
+    @Test
+    public void doReadRecords_unsupportedFieldType_throwsOperationNotSupported()
+            throws Exception
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addField("price", Types.MinorType.FLOAT4.getType())
+                .build();
+
+        assertReadFails(schema, FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION, "Unsupported field type");
+    }
+
+    @Test
+    public void doReadRecords_timeSeriesColumnWithoutTimeSeriesPayload_throwsInvalidResponse()
+            throws Exception
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addField(FieldBuilder.newBuilder("ts", Types.MinorType.LIST.getType())
+                        .addField(FieldBuilder.newBuilder("item", Types.MinorType.STRUCT.getType())
+                                .addDateMilliField("time")
+                                .addFloat8Field("measure_value").build()).build())
+                .build();
+        stubSingleRow(Datum.builder().scalarValue("not a time series").build());
+
+        assertReadFails(schema, FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION, "Expected TimeSeries payload for column[ts]");
+    }
+
+    @Test
+    public void doReadRecords_timeSeriesWithUnsupportedMeasureType_throwsOperationNotSupported()
+            throws Exception
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addField(FieldBuilder.newBuilder("ts", Types.MinorType.LIST.getType())
+                        .addField(FieldBuilder.newBuilder("item", Types.MinorType.STRUCT.getType())
+                                .addDateMilliField("time")
+                                .addField("measure_value", Types.MinorType.DATEDAY.getType(), null).build()).build())
+                .build();
+        stubSingleRow(Datum.builder().timeSeriesValue(TimeSeriesDataPoint.builder()
+                .time("2024-06-15 10:00:00.000")
+                .value(Datum.builder().scalarValue("2024-06-15").build())
+                .build()).build());
+
+        assertReadFails(schema, FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION, "Unsupported time series measure type");
+    }
+
+    @Test
+    public void doReadRecords_listColumnWithoutArrayPayload_throwsInvalidResponse()
+            throws Exception
+    {
+        Schema schema = SchemaBuilder.newBuilder()
+                .addField(FieldBuilder.newBuilder("arr", Types.MinorType.LIST.getType())
+                        .addIntField("item").build())
+                .build();
+        stubSingleRow(Datum.builder().scalarValue("not an array").build());
+
+        assertReadFails(schema, FederationSourceErrorCode.INVALID_RESPONSE_EXCEPTION, "Unexpected LIST payload for field[arr]");
+    }
+
+    private void stubSingleRow(Datum datum)
+    {
+        when(mockClient.query(nullable(QueryRequest.class)))
+                .thenReturn(QueryResponse.builder().rows(Row.builder().data(datum).build()).build());
+    }
+
+    private void assertReadFails(Schema schema, FederationSourceErrorCode expectedCode, String expectedMessage)
+            throws Exception
+    {
+        try {
+            handler.doReadRecords(allocator, newReadRecordsRequest(schema));
+            fail("Expected AthenaConnectorException");
+        }
+        catch (AthenaConnectorException e) {
+            assertEquals(expectedCode.toString(), e.getErrorDetails().errorCode());
+            assertTrue(e.getMessage().contains(expectedMessage));
+        }
     }
 
     private ReadRecordsRequest newReadRecordsRequest(Schema schema)
