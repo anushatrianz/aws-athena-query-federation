@@ -39,6 +39,9 @@ import java.sql.SQLException;
 public class TeradataCompositeHandler
         extends CompositeHandler
 {
+    // Teradata vendor error codes. Reference: Teradata Database Messages (publication B035-1096)
+    // https://docs.teradata.com/r/Teradata-VantageCloud-Lake-Analytics-Database-Messages
+
     /** Teradata: The UserId, Password or Account is invalid. SQLSTATE 28000. */
     private static final int TERADATA_INVALID_USER_OR_PASSWORD = 8017;
     /** Teradata: Logon failed / invalid password. */
