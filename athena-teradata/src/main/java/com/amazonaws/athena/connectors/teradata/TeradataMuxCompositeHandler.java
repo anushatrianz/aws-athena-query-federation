@@ -38,4 +38,13 @@ public class TeradataMuxCompositeHandler
     {
         return TeradataCompositeHandler.handleTeradataException(super.handleException(e));
     }
+
+    /**
+     * Athena only receives the Lambda error message, so include the federation error code in that text.
+     */
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
+    }
 }

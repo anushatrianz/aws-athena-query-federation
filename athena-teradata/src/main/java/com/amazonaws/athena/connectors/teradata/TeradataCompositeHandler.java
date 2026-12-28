@@ -67,6 +67,15 @@ public class TeradataCompositeHandler
     }
 
     /**
+     * Athena only receives the Lambda error message, so include the federation error code in that text.
+     */
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
+    }
+
+    /**
      * Maps uncaught Teradata / JDBC failures to {@link AthenaConnectorException} using vendor error
      * codes (not SQLSTATE 42000, which Teradata reuses for both privilege and missing-object).
      * Looks through the cause chain (pools wrap connection failures).
@@ -113,20 +122,5 @@ public class TeradataCompositeHandler
         }
 
         return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
-    }
-
-    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type)
-    {
-        Throwable current = throwable;
-        while (current != null) {
-            if (type.isInstance(current)) {
-                return type.cast(current);
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return null;
     }
 }
