@@ -64,6 +64,47 @@ public class VerticaCompositeHandlerTest
     }
 
     @Test
+    public void handleVerticaException_withInvalidCatalogOrSchemaSqlState_returnsEntityNotFound()
+    {
+        assertSqlStateMapsToErrorCode("3D000", FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+        assertSqlStateMapsToErrorCode("3F000", FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+    }
+
+    @Test
+    public void handleVerticaException_withUndefinedColumnOrObjectSqlState_returnsEntityNotFound()
+    {
+        assertSqlStateMapsToErrorCode("42703", FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+        assertSqlStateMapsToErrorCode("42704", FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION);
+    }
+
+    @Test
+    public void handleVerticaException_withFeatureNotSupportedSqlState_returnsOperationNotSupported()
+    {
+        assertSqlStateMapsToErrorCode("0A000", FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION);
+    }
+
+    @Test
+    public void handleVerticaException_withInvalidQuerySqlState_returnsInvalidInput()
+    {
+        for (String sqlState : new String[] {"42601", "42702", "22V02", "22007"}) {
+            assertSqlStateMapsToErrorCode(sqlState, FederationSourceErrorCode.INVALID_INPUT_EXCEPTION);
+        }
+    }
+
+    @Test
+    public void handleVerticaException_withSessionLimitSqlState_returnsThrottling()
+    {
+        assertSqlStateMapsToErrorCode("08004", FederationSourceErrorCode.THROTTLING_EXCEPTION);
+    }
+
+    @Test
+    public void handleVerticaException_withUnmappedOrMissingSqlState_returnsInternalService()
+    {
+        assertSqlStateMapsToErrorCode("VX001", FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION);
+        assertSqlStateMapsToErrorCode(null, FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION);
+    }
+
+    @Test
     public void handleVerticaException_withUnknownHost_returnsInvalidInput()
     {
         SQLException sql = new SQLException("login failure", new UnknownHostException("bad.host.example"));
@@ -166,6 +207,13 @@ public class VerticaCompositeHandlerTest
         assertEquals(FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION.toString(),
                 result.getErrorDetails().errorCode());
         assertTrue(result.getMessage().contains("Exception in executing query in vertica"));
+    }
+
+    private static void assertSqlStateMapsToErrorCode(String sqlState, FederationSourceErrorCode expected)
+    {
+        Exception result = VerticaCompositeHandler.handleVerticaException(
+                new RuntimeException("wrapped", new SQLException("Vertica error", sqlState)));
+        assertEquals(sqlState, expected.toString(), errorCode(result));
     }
 
     private static String errorCode(Exception e)

@@ -202,7 +202,7 @@ public class VerticaExportQueryBuilder {
                     throw new AthenaConnectorException(
                             String.format("Can't handle type: %s, %s", typeAndValue.getType(), minorTypeForArrowType),
                             ErrorDetails.builder()
-                                    .errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString())
+                                    .errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString())
                                     .build());
             }
         }

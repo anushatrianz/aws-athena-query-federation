@@ -47,11 +47,6 @@ import static com.amazonaws.athena.connectors.vertica.VerticaSchemaUtils.setupNa
 public class VerticaCompositeHandler
         extends CompositeHandler
 {
-    /** Vertica SQLSTATE: insufficient privilege (Permission denied / Insufficient privilege). */
-    private static final String VERTICA_INSUFFICIENT_PRIVILEGE = "42501";
-    /** Vertica SQLSTATE: undefined table / relation does not exist. */
-    private static final String VERTICA_UNDEFINED_TABLE = "42V01";
-
     public VerticaCompositeHandler() throws CertificateEncodingException, IOException, NoSuchAlgorithmException, KeyStoreException
     {
         super(new VerticaMetadataHandler(new VerticaEnvironmentProperties().createEnvironment()), new VerticaRecordHandler(new VerticaEnvironmentProperties().createEnvironment()));
@@ -63,6 +58,15 @@ public class VerticaCompositeHandler
     public Exception handleException(Exception e)
     {
         return handleVerticaException(super.handleException(e));
+    }
+
+    /**
+     * Athena only receives the Lambda error message, so include the federation error code in that text.
+     */
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
     }
 
     /**
@@ -101,26 +105,26 @@ public class VerticaCompositeHandler
 
     private static FederationSourceErrorCode getErrorCode(Exception e)
     {
-        if (CompositeHandler.findCause(e, UnknownHostException.class) != null
-                || CompositeHandler.findCause(e, ConnectException.class) != null
-                || CompositeHandler.findCause(e, NoRouteToHostException.class) != null) {
+        if (findCause(e, UnknownHostException.class) != null
+                || findCause(e, ConnectException.class) != null
+                || findCause(e, NoRouteToHostException.class) != null) {
             return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
         }
-        if (CompositeHandler.findCause(e, SocketTimeoutException.class) != null) {
+        if (findCause(e, SocketTimeoutException.class) != null) {
             return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
         }
-        if (CompositeHandler.findCause(e, SQLInvalidAuthorizationSpecException.class) != null) {
+        if (findCause(e, SQLInvalidAuthorizationSpecException.class) != null) {
             return FederationSourceErrorCode.INVALID_CREDENTIALS_EXCEPTION;
         }
 
-        S3Exception s3Exception = CompositeHandler.findCause(e, S3Exception.class);
+        S3Exception s3Exception = findCause(e, S3Exception.class);
         if (s3Exception != null) {
-            return CompositeHandler.mapHTTPErrorCode(s3Exception.statusCode());
+            return mapHTTPErrorCode(s3Exception.statusCode());
         }
 
         // Secrets Manager: Deny → often HTTP 400 + AccessDeniedException; missing secret → ResourceNotFoundException.
         // Prefer AWS error code over HTTP status (deny is frequently returned as 400).
-        AwsServiceException awsServiceException = CompositeHandler.findCause(e, AwsServiceException.class);
+        AwsServiceException awsServiceException = findCause(e, AwsServiceException.class);
         if (awsServiceException != null) {
             String awsErrorCode = awsServiceException.awsErrorDetails() != null
                     ? awsServiceException.awsErrorDetails().errorCode()
@@ -133,7 +137,7 @@ public class VerticaCompositeHandler
             }
         }
 
-        SQLException sqlException = CompositeHandler.findCause(e, SQLException.class);
+        SQLException sqlException = findCause(e, SQLException.class);
         if (sqlException != null) {
             FederationSourceErrorCode fromSql = getErrorCodeFromSql(sqlException);
             if (fromSql != null) {
@@ -144,17 +148,35 @@ public class VerticaCompositeHandler
         return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
     }
 
+    /**
+     * Maps a Vertica SQLSTATE to a {@link FederationSourceErrorCode}. Returns {@code null} for unmapped states.
+     * Authentication failures (class 28 and V2000) are handled earlier as {@link SQLInvalidAuthorizationSpecException}.
+     * See https://docs.rocketsoftware.com/r/vertica_26.3/en-us/error-messages/sql-state-list/index.html
+     */
     private static FederationSourceErrorCode getErrorCodeFromSql(SQLException e)
     {
         String sqlState = e.getSQLState() != null ? e.getSQLState() : "";
-        
-        if (VERTICA_INSUFFICIENT_PRIVILEGE.equals(sqlState)) {
-            return FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION;
-        }
-        if (VERTICA_UNDEFINED_TABLE.equals(sqlState)) {
-            return FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION;
-        }
 
-        return null;
+        switch (sqlState) {
+            case "42501": // INSUFFICIENT_PRIVILEGE
+                return FederationSourceErrorCode.ACCESS_DENIED_EXCEPTION;
+            case "3D000": // INVALID_CATALOG_NAME (database does not exist)
+            case "3F000": // INVALID_SCHEMA_NAME (schema does not exist)
+            case "42V01": // UNDEFINED_TABLE
+            case "42703": // UNDEFINED_COLUMN
+            case "42704": // UNDEFINED_OBJECT
+                return FederationSourceErrorCode.ENTITY_NOT_FOUND_EXCEPTION;
+            case "0A000": // FEATURE_NOT_SUPPORTED
+                return FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION;
+            case "42601": // SYNTAX_ERROR
+            case "42702": // AMBIGUOUS_COLUMN
+            case "22V02": // INVALID_TEXT_REPRESENTATION
+            case "22007": // INVALID_DATETIME_FORMAT
+                return FederationSourceErrorCode.INVALID_INPUT_EXCEPTION;
+            case "08004": // SQLSERVER_REJECTED_ESTABLISHMENT_OF_SQLCONNECTION (session or connection limit reached)
+                return FederationSourceErrorCode.THROTTLING_EXCEPTION;
+            default:
+                return null;
+        }
     }
 }

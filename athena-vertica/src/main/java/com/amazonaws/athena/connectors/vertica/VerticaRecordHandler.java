@@ -316,7 +316,7 @@ public class VerticaRecordHandler
                 };
             default:
                 throw new AthenaConnectorException("Unhandled type " + fieldType, ErrorDetails.builder()
-                        .errorCode(FederationSourceErrorCode.INVALID_INPUT_EXCEPTION.toString())
+                        .errorCode(FederationSourceErrorCode.OPERATION_NOT_SUPPORTED_EXCEPTION.toString())
                         .build());
         }
     }
