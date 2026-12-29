@@ -44,6 +44,15 @@ public class TimestreamCompositeHandler
     }
 
     /**
+     * Athena only receives the Lambda error message, so include the federation error code in that text.
+     */
+    @Override
+    protected boolean appendErrorCodeToMessage()
+    {
+        return true;
+    }
+
+    /**
      * Maps uncaught Timestream / AWS SDK failures to {@link AthenaConnectorException}.
      * Looks through the cause chain, and returns exceptions that are already AthenaConnectorException unchanged.
      */
@@ -61,12 +70,12 @@ public class TimestreamCompositeHandler
 
     private static FederationSourceErrorCode getErrorCode(Exception e)
     {
-        if (CompositeHandler.findCause(e, ApiCallTimeoutException.class) != null
-                || CompositeHandler.findCause(e, ApiCallAttemptTimeoutException.class) != null) {
+        if (findCause(e, ApiCallTimeoutException.class) != null
+                || findCause(e, ApiCallAttemptTimeoutException.class) != null) {
             return FederationSourceErrorCode.OPERATION_TIMEOUT_EXCEPTION;
         }
 
-        AwsServiceException awsServiceException = CompositeHandler.findCause(e, AwsServiceException.class);
+        AwsServiceException awsServiceException = findCause(e, AwsServiceException.class);
         if (awsServiceException == null) {
             return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
         }
@@ -99,7 +108,7 @@ public class TimestreamCompositeHandler
         }
 
         if (awsServiceException.statusCode() > 0) {
-            return CompositeHandler.mapHTTPErrorCode(awsServiceException.statusCode());
+            return mapHTTPErrorCode(awsServiceException.statusCode());
         }
         return FederationSourceErrorCode.INTERNAL_SERVICE_EXCEPTION;
     }
